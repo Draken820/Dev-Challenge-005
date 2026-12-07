@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EduTransit - Panel Administrativo</title>
+    <link rel="stylesheet" href="Estilos.css">
+</head>
+
+<body>
+    <header>
+        <div style="display: flex; align-items: center; gap: 12px;">
+            <img src="https://cdn-icons-png.flaticon.com/512/3448/3448339.png" alt="Logo Transporte" width="34"
+                height="34">
+            <div>
+                <h1>EduTransit | Administración Integral</h1>
+                <p>Haz clic derecho o mantén pulsado sobre cualquier registro de las tablas para Actualizar o Borrar</p>
+            </div>
+        </div>
+        <div class="barra-sesion">
+            <button class="boton-peligro boton-chico" onclick="servicioAutenticacion.cerrarSesion()">Cerrar
+                Sesión</button>
+        </div>
+    </header>
+
+    <nav>
+        <button class="boton-tab activo" onclick="controladorAdmin.cambiarPestana('alumnos', this)">1. Alumnos y
+            Tutores</button>
+        <button class="boton-tab" onclick="controladorAdmin.cambiarPestana('flota', this)">2. Vehículos y
+            Conductores</button>
+        <button class="boton-tab" onclick="controladorAdmin.cambiarPestana('rutas', this)">3. Rutas y
+            Asignaciones</button>
+        <button class="boton-tab" onclick="controladorAdmin.cambiarPestana('pagos', this)">4. Pagos en Físico y
+            Adeudos</button>
+    </nav>
+
+    <main class="contenedor-principal">
+        <!-- PESTAÑA 1: ALUMNOS Y TUTORES -->
+        <section id="vista-alumnos" class="seccion-vista visible">
+            <div style="display: flex; flex-direction: column; gap: 20px;">
+                <div class="panel" id="panel-form-alumno">
+                    <h2 id="titulo-form-alumno">Registrar Alumno</h2>
+                    <form id="form-alumno">
+                        <label>Matrícula (PK)</label>
+                        <input name="matricula" placeholder="Ej: ALU-004" required>
+
+                        <label>Nombre(s)</label>
+                        <input name="nombre" placeholder="Nombre del alumno" required>
+
+                        <div class="grilla-dos-columnas">
+                            <div>
+                                <label>Apellido Paterno</label>
+                                <input name="apellido_paterno" placeholder="Paterno" required>
+                            </div>
+                            <div>
+                                <label>Apellido Materno</label>
+                                <input name="apellido_materno" placeholder="Materno">
+                            </div>
+                        </div>
+
+                        <div class="grilla-dos-columnas">
+                            <div>
+                                <label>Nivel Educativo</label>
+                                <select name="nivel" required>
+                                    <option value="PREESCOLAR">Preescolar</option>
+                                    <option value="PRIMARIA" selected>Primaria</option>
+                                    <option value="SECUNDARIA">Secundaria</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label>Grado y Grupo</label>
+                                <input name="grado_grupo" placeholder="Ej: 4° A" required>
+                            </div>
+                        </div>
+
+                        <div class="grilla-dos-columnas">
+                            <div>
+                                <label>Padre o Tutor</label>
+                                <select name="id_tutor" id="select-tutor-alumno" required></select>
+                            </div>
+                            <div>
+                                <label>Parentesco</label>
+                                <select name="parentesco_tutor">
+                                    <option value="MADRE">Madre</option>
+                                    <option value="PADRE">Padre</option>
+                                    <option value="ABUELO">Abuelo/a</option>
+                                    <option value="TUTOR">Tutor Legal</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <label>Ruta Asignada</label>
+                        <select name="codigo_ruta" id="select-ruta-alumno" required></select>
+
+                        <label>Dirección / Parada de Abordaje</label>
+                        <input name="parada_abordaje" placeholder="Calle, número y colonia en Tecámac" required>
+
+                        <div class="grilla-dos-columnas">
+                            <button type="submit" id="btn-submit-alumno" class="boton-azul">Guardar Alumno</button>
+                            <button type="button" class="boton-secundario"
+                                onclick="controladorAdmin.cancelarEdicionFormulario('form-alumno')">Cancelar</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="panel" id="panel-form-tutor">
+                    <h2 id="titulo-form-tutor">Registrar Padre o Tutor</h2>
+                    <form id="form-tutor">
+                        <input type="hidden" name="id_tutor">
+                        <label>Nombre(s) del Tutor</label>
+                        <input name="nombre" placeholder="Nombre(s) del Tutor" required>
+                        <div class="grilla-dos-columnas">
+                            <div>
+                                <label>Apellido Paterno</label>
+                                <input name="apellido_paterno" placeholder="Apellido Paterno" required>
+                            </div>
+                            <div>
+                                <label>Apellido Materno</label>
+                                <input name="apellido_materno" placeholder="Apellido Materno">
+                            </div>
+                        </div>
+                        <div class="grilla-dos-columnas">
+                            <div>
+                                <label>Teléfono</label>
+                                <input name="telefono" type="tel" placeholder="10 dígitos" required>
+                            </div>
+                            <div>
+                                <label>Municipio</label>
+                                <input name="municipio" value="Tecámac" required>
+                            </div>
+                        </div>
+                        <label>Domicilio Completo</label>
+                        <input name="direccion" placeholder="Calle, número y colonia" required>
+                        <label id="label-correo-tutor">Correo para Acceso al Portal</label>
+                        <input name="correo" id="input-correo-tutor" type="email" placeholder="tutor@correo.com"
+                            required>
+                        <div class="grilla-dos-columnas">
+                            <button type="submit" id="btn-submit-tutor">Guardar Tutor</button>
+                            <button type="button" class="boton-secundario"
+                                onclick="controladorAdmin.cancelarEdicionFormulario('form-tutor')">Cancelar</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 20px;">
+                <div class="panel">
+                    <h3>Padrón de Alumnos Inscritos</h3>
+                    <p style="font-size: 12px; color: #D0BDF4; margin-top: -4px;">Clic derecho o mantén pulsado sobre un
+                        alumno para Actualizar o Borrar.</p>
+                    <div id="tabla-admin-alumnos"></div>
+                </div>
+                <div class="panel">
+                    <h3>Directorio de Padres y Tutores</h3>
+                    <p style="font-size: 12px; color: #D0BDF4; margin-top: -4px;">Clic derecho o mantén pulsado sobre un
+                        tutor para Actualizar o Borrar.</p>
+                    <div id="tabla-admin-tutores"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- PESTAÑA 2: VEHÍCULOS Y CONDUCTORES -->
+        <section id="vista-flota" class="seccion-vista">
+            <div style="display: flex; flex-direction: column; gap: 20px;">
+                <div class="panel" id="panel-form-vehiculo">
+                    <h2 id="titulo-form-vehiculo">Registrar Vehículo</h2>
+                    <form id="form-vehiculo">
+                        <label>Placas de Circulación (PK)</label>
+                        <input name="placas" placeholder="Ej: EDF-452-A" required>
+                        <label>Marca y Modelo</label>
+                        <input name="modelo" placeholder="Ej: Toyota Hiace 2025" required>
+                        <div class="grilla-dos-columnas">
+                            <div>
+                                <label>Color</label>
+                                <input name="color" value="Amarillo" required>
+                            </div>
+                            <div>
+                                <label>Capacidad Pasajeros</label>
+                                <input name="capacidad" type="number" min="1" max="50" value="15" required>
+                            </div>
+                        </div>
+                        <label>Número de Póliza de Seguro</label>
+                        <input name="poliza_seguro" placeholder="Ej: POL-QUALITAS-8841" required>
+                        <label>Estatus Operativo</label>
+                        <select name="estatus">
+                            <option value="ACTIVO">ACTIVO</option>
+                            <option value="MANTENIMIENTO">MANTENIMIENTO</option>
+                            <option value="INACTIVO">INACTIVO</option>
+                        </select>
+                        <div class="grilla-dos-columnas">
+                            <button type="submit" id="btn-submit-vehiculo" class="boton-azul">Guardar Unidad</button>
+                            <button type="button" class="boton-secundario"
+                                onclick="controladorAdmin.cancelarEdicionFormulario('form-vehiculo')">Cancelar</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="panel" id="panel-form-conductor">
+                    <h2 id="titulo-form-conductor">Registrar Conductor</h2>
+                    <form id="form-conductor">
+                        <label>Número de Licencia Estatal (PK)</label>
+                        <input name="licencia" placeholder="Ej: LIC-EDOMEX-902" required>
+                        <label>Nombre(s)</label>
+                        <input name="nombre" placeholder="Nombre del conductor" required>
+                        <div class="grilla-dos-columnas">
+                            <div>
+                                <label>Apellido Paterno</label>
+                                <input name="apellido_paterno" placeholder="Apellido Paterno" required>
+                            </div>
+                            <div>
+                                <label>Apellido Materno</label>
+                                <input name="apellido_materno" placeholder="Apellido Materno">
+                            </div>
+                        </div>
+                        <div class="grilla-dos-columnas">
+                            <div>
+                                <label>Teléfono Celular</label>
+                                <input name="telefono" type="tel" placeholder="Teléfono celular" required>
+                            </div>
+                            <div>
+                                <label>Estatus</label>
+                                <select name="estatus">
+                                    <option value="ACTIVO">ACTIVO</option>
+                                    <option value="INACTIVO">INACTIVO</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="grilla-dos-columnas">
+                            <button type="submit" id="btn-submit-conductor">Guardar Conductor</button>
+                            <button type="button" class="boton-secundario"
+                                onclick="controladorAdmin.cancelarEdicionFormulario('form-conductor')">Cancelar</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 20px;">
+                <div class="panel">
+                    <h3>Catálogo de Vehículos</h3>
+                    <p style="font-size: 12px; color: #D0BDF4; margin-top: -4px;">Clic derecho o mantén pulsado sobre un
+                        vehículo para Actualizar o Borrar.</p>
+                    <div id="tabla-admin-vehiculos"></div>
+                </div>
+                <div class="panel">
+                    <h3>Plantilla de Conductores</h3>
+                    <p style="font-size: 12px; color: #D0BDF4; margin-top: -4px;">Clic derecho o mantén pulsado sobre un
+                        conductor para Actualizar o Borrar.</p>
+                    <div id="tabla-admin-conductores"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- PESTAÑA 3: RUTAS Y ASIGNACIONES -->
+        <section id="vista-rutas" class="seccion-vista">
+            <div class="panel" id="panel-form-ruta">
+                <h2 id="titulo-form-ruta">Crear Ruta Escolar</h2>
+                <form id="form-ruta">
+                    <label>Código de Ruta (PK)</label>
+                    <input name="codigo_ruta" placeholder="Ej: RUTA-02" required>
+                    <label>Nombre de la Ruta / Zona</label>
+                    <input name="nombre_ruta" placeholder="Ej: San Martín Azcatepec - Centro" required>
+                    <div class="grilla-dos-columnas">
+                        <div>
+                            <label>Turno</label>
+                            <select name="turno">
+                                <option value="MATUTINO">MATUTINO</option>
+                                <option value="VESPERTINO">VESPERTINO</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>Horario</label>
+                            <input name="horario" placeholder="06:20 a 07:20 hrs" required>
+                        </div>
+                    </div>
+                    <label>Vehículo Asignado</label>
+                    <select name="placas_vehiculo" id="select-vehiculo-ruta" required></select>
+                    <label>Conductor Responsable</label>
+                    <select name="licencia_conductor" id="select-conductor-ruta" required></select>
+                    <div class="grilla-dos-columnas">
+                        <button type="submit" id="btn-submit-ruta" class="boton-azul">Guardar Ruta</button>
+                        <button type="button" class="boton-secundario"
+                            onclick="controladorAdmin.cancelarEdicionFormulario('form-ruta')">Cancelar</button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="panel">
+                <h3>Rutas Activas, Cupo de Unidades y Estado GPS</h3>
+                <p style="font-size: 12px; color: #D0BDF4; margin-top: -4px;">Clic derecho o mantén pulsado sobre una
+                    ruta para Actualizar o Borrar.</p>
+                <div id="tabla-admin-rutas"></div>
+            </div>
+        </section>
+
+        <!-- PESTAÑA 4: PAGOS EN FÍSICO Y CONCEPTOS -->
+        <section id="vista-pagos" class="seccion-vista">
+            <div style="display: flex; flex-direction: column; gap: 20px;">
+                <div class="panel" id="panel-form-pago">
+                    <h2 id="titulo-form-pago">Generar Cargo / Mensualidad</h2>
+                    <form id="form-pago">
+                        <label>Folio del Recibo (PK)</label>
+                        <input name="folio_pago" placeholder="Ej: PAG-004" required>
+                        <label>Alumno</label>
+                        <select name="matricula_alumno" id="select-alumno-pago" required></select>
+                        <label>Concepto de Pago</label>
+                        <select name="clave_concepto" id="select-concepto-pago" required></select>
+                        <label>Periodo Escolar / Mes</label>
+                        <input name="periodo" placeholder="Ej: Diciembre 2026" required>
+                        <div class="grilla-dos-columnas">
+                            <button type="submit" id="btn-submit-pago" class="boton-azul">Generar Cargo</button>
+                            <button type="button" class="boton-secundario"
+                                onclick="controladorAdmin.cancelarEdicionFormulario('form-pago')">Cancelar</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="panel" id="panel-form-concepto">
+                    <h2 id="titulo-form-concepto">Nuevo Concepto de Cobro</h2>
+                    <form id="form-concepto">
+                        <label>Clave del Concepto (PK)</label>
+                        <input name="clave_concepto" placeholder="Ej: INS-ANUAL" required>
+                        <label>Nombre del Concepto</label>
+                        <input name="nombre_concepto" placeholder="Ej: Inscripción Transporte" required>
+                        <label>Costo ($ MXN)</label>
+                        <input name="costo" type="number" step="0.01" min="1" placeholder="Costo ($ MXN)" required>
+                        <div class="grilla-dos-columnas">
+                            <button type="submit" id="btn-submit-concepto">Guardar Concepto</button>
+                            <button type="button" class="boton-secundario"
+                                onclick="controladorAdmin.cancelarEdicionFormulario('form-concepto')">Cancelar</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <div class="panel">
+                <h3>Caja de Cobro Físico en Ventanilla e Historial de Adeudos</h3>
+                <p style="font-size: 12px; color: #D0BDF4; margin-top: -4px;">Clic derecho o mantén pulsado sobre un
+                    folio de pago para Actualizar o Borrar.</p>
+                <div id="tabla-admin-pagos"></div>
+            </div>
+        </section>
+    </main>
+
+    <!-- MENÚ CONTEXTUAL FLOTANTE PARA CLIC DERECHO O PULSACIÓN LARGA -->
+    <div id="menu-contextual-admin" class="menu-contextual oculto">
+        <div id="menu-contextual-info" class="menu-contextual-titulo">Registro seleccionado</div>
+        <button type="button" id="btn-contextual-actualizar" class="boton-azul">Actualizar Registro</button>
+        <button type="button" id="btn-contextual-borrar" class="boton-peligro">Borrar Registro</button>
+    </div>
+
+    <script src="BaseDatosSimulada.js"></script>
+    <script src="ServicioAutenticacion.js"></script>
+    <script src="ControladorAdmin.js"></script>
+</body>
+
+</html>

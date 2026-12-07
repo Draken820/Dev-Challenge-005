@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EduTransit - Acceso al Sistema</title>
+  <link rel="stylesheet" href="Estilos.css">
+</head>
+
+<body>
+  <main style="max-width: 460px; margin: 48px auto; padding: 0 16px;">
+    <div style="text-align: center; margin-bottom: 24px;">
+      <img src="https://cdn-icons-png.flaticon.com/512/3448/3448339.png" alt="Logo EduTransit" width="54" height="54"
+        style="margin-bottom: 8px;">
+      <h1 style="margin: 0;">EduTransit</h1>
+      <p style="color: #D0BDF4; margin-top: 6px; font-size: 14px;">
+        Sistema de Control y Monitoreo de Transporte Escolar - Tecámac
+      </p>
+    </div>
+
+    <div class="panel">
+      <div class="grilla-dos-columnas" style="margin-bottom: 18px;">
+        <button type="button" id="tab-login" class="boton-azul" onclick="mostrarFormularioAcceso('login')">
+          Iniciar Sesión
+        </button>
+        <button type="button" id="tab-registro" class="boton-secundario" onclick="mostrarFormularioAcceso('registro')">
+          Registro de Tutor
+        </button>
+      </div>
+
+      <!-- FORMULARIO DE INICIO DE SESIÓN -->
+      <form id="form-login">
+        <label for="login-correo">Correo Electrónico</label>
+        <input id="login-correo" name="correo" type="email" placeholder="usuario@dominio.com" autocomplete="email"
+          required>
+
+        <label for="login-password">Contraseña</label>
+        <input id="login-password" name="password" type="password" placeholder="Ingresa tu contraseña"
+          autocomplete="current-password" required>
+
+        <p id="mensaje-error-login" class="texto-deuda oculto" style="font-size: 13px; margin: 8px 0;"></p>
+
+        <button type="submit" id="btn-entrar" class="boton-azul" style="width: 100%; margin-top: 8px;">
+          Ingresar al Sistema
+        </button>
+      </form>
+
+      <!-- FORMULARIO DE REGISTRO DE TUTOR -->
+      <form id="form-registro-tutor" class="oculto">
+        <label>Nombre(s)</label>
+        <input name="nombre" placeholder="Nombre(s)" required>
+
+        <div class="grilla-dos-columnas">
+          <div>
+            <label>Apellido Paterno</label>
+            <input name="apellido_paterno" placeholder="Apellido Paterno" required>
+          </div>
+          <div>
+            <label>Apellido Materno</label>
+            <input name="apellido_materno" placeholder="Apellido Materno">
+          </div>
+        </div>
+
+        <div class="grilla-dos-columnas">
+          <div>
+            <label>Teléfono</label>
+            <input name="telefono" type="tel" placeholder="10 dígitos" required>
+          </div>
+          <div>
+            <label>Municipio</label>
+            <input name="municipio" value="Tecámac" required>
+          </div>
+        </div>
+
+        <label>Domicilio Completo</label>
+        <input name="direccion" placeholder="Calle, número y colonia" required>
+
+        <label>Correo Electrónico</label>
+        <input name="correo" type="email" placeholder="correo@ejemplo.com" required>
+
+        <label>Contraseña</label>
+        <input name="password" type="password" minlength="4" placeholder="Crea una contraseña" required>
+
+        <p id="mensaje-error-registro" class="texto-deuda oculto" style="font-size: 13px; margin: 8px 0;"></p>
+
+        <button type="submit" class="boton-azul" style="width: 100%; margin-top: 8px;">
+          Crear Cuenta de Tutor
+        </button>
+      </form>
+    </div>
+  </main>
+
+  <script src="BaseDatosSimulada.js"></script>
+  <script src="ServicioAutenticacion.js"></script>
+  <script>
+    function mostrarFormularioAcceso(modo) {
+      const formLogin = document.getElementById('form-login');
+      const formRegistro = document.getElementById('form-registro-tutor');
+      const tabLogin = document.getElementById('tab-login');
+      const tabRegistro = document.getElementById('tab-registro');
+
+      if (modo === 'login') {
+        formLogin.classList.remove('oculto');
+        formRegistro.classList.add('oculto');
+        tabLogin.className = 'boton-azul';
+        tabRegistro.className = 'boton-secundario';
+      } else {
+        formLogin.classList.add('oculto');
+        formRegistro.classList.remove('oculto');
+        tabLogin.className = 'boton-secundario';
+        tabRegistro.className = 'boton-azul';
+      }
+    }
+
+    function redirigirSegunRol(rol) {
+      const rolMayus = String(rol || '').toUpperCase();
+      if (rolMayus === 'ADMIN') window.location.href = 'admin.html';
+      else if (rolMayus === 'CONDUCTOR') window.location.href = 'conductor.html';
+      else if (rolMayus === 'TUTOR') window.location.href = 'tutor.html';
+    }
+
+    document.getElementById('form-login').addEventListener('submit', async (evento) => {
+      evento.preventDefault();
+      const cajaError = document.getElementById('mensaje-error-login');
+      const btnEntrar = document.getElementById('btn-entrar');
+      cajaError.classList.add('oculto');
+      btnEntrar.disabled = true;
+      btnEntrar.textContent = 'Verificando...';
+
+      const f = evento.target;
+      const sesion = await servicioAutenticacion.iniciarSesion(f.correo.value, f.password.value);
+
+      btnEntrar.disabled = false;
+      btnEntrar.textContent = 'Ingresar al Sistema';
+
+      if (!sesion) {
+        cajaError.textContent = 'Correo o contraseña incorrectos.';
+        cajaError.classList.remove('oculto');
+        return;
+      }
+
+      redirigirSegunRol(sesion.rol);
+    });
+
+    document.getElementById('form-registro-tutor').addEventListener('submit', async (evento) => {
+      evento.preventDefault();
+      const cajaError = document.getElementById('mensaje-error-registro');
+      cajaError.classList.add('oculto');
+
+      const f = evento.target;
+      try {
+        const sesion = await servicioAutenticacion.registrarNuevoTutor({
+          nombre: f.nombre.value.trim(),
+          apellido_paterno: f.apellido_paterno.value.trim(),
+          apellido_materno: f.apellido_materno.value.trim(),
+          telefono: f.telefono.value.trim(),
+          municipio: f.municipio.value.trim(),
+          direccion: f.direccion.value.trim(),
+          correo: f.correo.value.trim(),
+          password: f.password.value.trim()
+        });
+        redirigirSegunRol(sesion.rol);
+      } catch (error) {
+        cajaError.textContent = error.message || 'No se pudo completar el registro.';
+        cajaError.classList.remove('oculto');
+      }
+    });
+  </script>
+</body>
+
+</html>

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>EduTransit - App Móvil Conductor</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="Estilos.css">
+</head>
+
+<body>
+    <header>
+        <div style="display: flex; align-items: center; gap: 10px;">
+            <img src="https://cdn-icons-png.flaticon.com/512/3448/3448339.png" alt="Icono Unidad" width="32"
+                height="32">
+            <div>
+                <h1>EduTransit Móvil</h1>
+                <p id="texto-info-ruta">Cargando ruta...</p>
+            </div>
+        </div>
+        <div class="barra-sesion">
+            <button class="boton-peligro boton-chico" onclick="servicioAutenticacion.cerrarSesion()">Cerrar
+                Sesión</button>
+        </div>
+    </header>
+
+    <main class="contenedor-movil-conductor">
+        <!-- BARRA DE ESTADO, VALIDACIÓN DE HORARIO Y CONTROLES DE VIAJE -->
+        <div class="panel" style="margin-bottom: 14px;">
+            <div
+                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
+                <div>
+                    <span style="font-size: 12px; color: #D0BDF4;">ESTADO DEL RECORRIDO</span><br>
+                    <span id="etiqueta-estado-viaje" class="etiqueta-estado"
+                        style="font-size: 14px; margin-top: 4px;">DETENIDO</span>
+                </div>
+                <div>
+                    <select id="selector-ruta-conductor" style="min-height: 38px; font-size: 13px;"></select>
+                </div>
+            </div>
+
+            <div id="aviso-validacion-horario" class="aviso-simulacion" style="margin-bottom: 12px;">
+                Verificando horario establecido de la ruta...
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+                <div class="grilla-dos-columnas">
+                    <button id="boton-iniciar-viaje" class="boton-azul boton-grande-movil">
+                        Iniciar Recorrido
+                    </button>
+                    <button id="boton-finalizar-viaje" class="boton-peligro boton-grande-movil">
+                        Finalizar Recorrido
+                    </button>
+                </div>
+                <button id="boton-reiniciar-viaje" class="boton-secundario boton-chico" style="width: 100%;">
+                    Reiniciar Estados del Viaje (Demo)
+                </button>
+            </div>
+
+            <div style="display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap;">
+                <button id="boton-gps-simulacion" class="boton-chico boton-secundario" style="flex: 1;">
+                    Activar Simulador GPS
+                </button>
+                <button id="boton-gps-celular" class="boton-chico boton-secundario" style="flex: 1;">
+                    Usar GPS Real del Celular
+                </button>
+            </div>
+        </div>
+
+        <!-- VISTA 1: LISTA / TABLA DE ALUMNOS POR RECOGER -->
+        <div id="panel-tabla-recoleccion" class="panel oculto" style="margin-bottom: 14px;">
+            <div
+                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 6px;">
+                <h3 style="margin: 0; border: none;">Alumnos Asignados a la Ruta</h3>
+                <span id="contador-abordaje" class="etiqueta-estado">0 a bordo | 0 ausentes</span>
+            </div>
+            <p style="font-size: 13px; color: #D0BDF4; margin-top: 0;">
+                Selecciona por qué alumno irás en este momento para ver su dirección y registrar su asistencia:
+            </p>
+            <div id="contenedor-lista-alumnos-movil" class="lista-tarjetas-conductor"></div>
+        </div>
+
+        <!-- VISTA 2: VISTA ENFOCADA (SOLO ALUMNO SELECCIONADO, DIRECCIÓN Y ESTADO) -->
+        <div id="panel-enfoque-alumno" class="panel oculto" style="margin-bottom: 14px;">
+            <div class="tarjeta-enfoque-alumno">
+                <span class="etiqueta-estado">ATENDIENDO PARADA</span>
+                <h2 id="enfoque-nombre-alumno" style="margin: 12px 0 4px 0; font-size: 1.5rem; border: none;">Alumno
+                </h2>
+                <p id="enfoque-grado-alumno" style="margin: 0 0 12px 0; color: #A0D2EB; font-size: 0.9rem;"></p>
+
+                <div
+                    style="background: rgba(0,0,0,0.25); padding: 14px; border-radius: 10px; margin-bottom: 14px; text-align: left;">
+                    <p style="margin: 0 0 6px 0; font-size: 12px; color: #D0BDF4;">DIRECCIÓN DE RECOLECCIÓN:</p>
+                    <p id="enfoque-direccion-alumno" style="margin: 0; font-size: 1.05rem; font-weight: bold;"></p>
+                    <p id="enfoque-datos-tutor" style="margin: 8px 0 0 0; font-size: 13px; color: #A0D2EB;"></p>
+                </div>
+
+                <p style="margin: 10px 0;">
+                    Estado actual: <span id="enfoque-estado-actual" class="etiqueta-estado">EN_CAMINO</span>
+                </p>
+
+                <div style="text-align: left; margin: 14px 0;">
+                    <label for="selector-estado-recoleccion">Actualizar estado del alumno:</label>
+                    <select id="selector-estado-recoleccion"
+                        style="margin-top: 8px; min-height: 50px; font-size: 15px;">
+                        <option value="EN_CAMINO">En camino por el alumno (EN_CAMINO)</option>
+                        <option value="AFUERA">Esperando afuera del domicilio (AFUERA)</option>
+                        <option value="A_BORDO">Recogido a bordo de la unidad (A_BORDO)</option>
+                        <option value="NO_SE_PRESENTO">No se presentó el alumno (NO_SE_PRESENTO)</option>
+                        <option value="ENTREGADO">Entregado en destino (ENTREGADO)</option>
+                    </select>
+                </div>
+
+                <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 16px;">
+                    <button id="boton-actualizar-estado" class="boton-secundario boton-grande-movil">
+                        Actualizar Estado Intermedio
+                    </button>
+                    <button id="boton-confirmar-recogido" class="boton-azul boton-grande-movil">
+                        Confirmar Estado Final y Volver a la Tabla
+                    </button>
+                    <button id="boton-marcar-ausente-rapido" class="boton-peligro boton-grande-movil">
+                        No se Presentó (Confirmar Ausencia y Volver)
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- MAPA GPS COMPACTO EN EL CELULAR -->
+        <div class="panel">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <h3 style="margin: 0; border: none;">Mapa GPS del Recorrido</h3>
+                <span id="indicador-modo-gps" class="etiqueta-estado">Simulación</span>
+            </div>
+            <div id="contenedor-mapa"></div>
+        </div>
+    </main>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="BaseDatosSimulada.js"></script>
+    <script src="ServicioAutenticacion.js"></script>
+    <script src="ServicioMapaGps.js"></script>
+    <script src="ControladorConductor.js"></script>
+</body>
+
+</html>
