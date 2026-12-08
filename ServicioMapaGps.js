@@ -12,11 +12,11 @@ class ServicioMapaGps {
         });
     }
 
-    inicializar(lat = 19.7129, lng = -98.9689, zoom = 15) {
+    inicializar(lat = 19.7129, lng = -98.9689, zoom = 15, mostrarIcono = true) {
         const latNum = Number(lat);
         const lngNum = Number(lng);
-        const latValida = Number.isFinite(latNum) ? latNum : 19.7129;
-        const lngValida = Number.isFinite(lngNum) ? lngNum : -98.9689;
+        const latValida = Number.isFinite(latNum) && latNum !== 0 ? latNum : 19.7129;
+        const lngValida = Number.isFinite(lngNum) && lngNum !== 0 ? lngNum : -98.9689;
 
         if (!this.mapa) {
             this.mapa = L.map(this.idContenedor).setView([latValida, lngValida], zoom);
@@ -24,22 +24,40 @@ class ServicioMapaGps {
                 maxZoom: 19,
                 attribution: '&copy; OpenStreetMap contributors'
             }).addTo(this.mapa);
-
-            this.marcador = L.marker([latValida, lngValida], { icon: this.iconoBus }).addTo(this.mapa);
         } else {
-            this.actualizarPosicion(latValida, lngValida, true);
             this.mapa.invalidateSize();
+        }
+
+        if (mostrarIcono) {
+            this.actualizarPosicion(latValida, lngValida, true);
+        } else {
+            this.ocultarMarcador();
+            this.mapa.setView([latValida, lngValida], zoom);
+        }
+    }
+
+    ocultarMarcador() {
+        if (this.mapa && this.marcador && this.mapa.hasLayer(this.marcador)) {
+            this.mapa.removeLayer(this.marcador);
         }
     }
 
     actualizarPosicion(lat, lng, centrar = true, textoPopup = '') {
         const latNum = Number(lat);
         const lngNum = Number(lng);
-        if (!this.mapa || !this.marcador || !Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
+        if (!this.mapa || !Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
             return;
         }
 
-        this.marcador.setLatLng([latNum, lngNum]);
+        if (!this.marcador) {
+            this.marcador = L.marker([latNum, lngNum], { icon: this.iconoBus }).addTo(this.mapa);
+        } else {
+            if (!this.mapa.hasLayer(this.marcador)) {
+                this.marcador.addTo(this.mapa);
+            }
+            this.marcador.setLatLng([latNum, lngNum]);
+        }
+
         if (textoPopup) {
             this.marcador.bindPopup(textoPopup);
         }

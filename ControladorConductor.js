@@ -14,10 +14,21 @@ class ControladorConductor {
         }
     }
 
+    estaEnRecorridoActivo() {
+        return Boolean(this.rutaActiva && String(this.rutaActiva.estatus_recorrido).toUpperCase() === 'EN_RUTA');
+    }
+
     async iniciar() {
         document.getElementById('selector-ruta-conductor').addEventListener('change', (e) => {
+            if (this.estaEnRecorridoActivo()) {
+                alert('Debes finalizar el recorrido actual antes de cambiar de ruta.');
+                e.target.value = this.rutaActiva.codigo_ruta;
+                return;
+            }
             this.seleccionarRuta(e.target.value);
         });
+
+        document.getElementById('btn-salir-conductor').addEventListener('click', () => this.intentarCerrarSesion());
         document.getElementById('btn-iniciar-recorrido').addEventListener('click', () => this.iniciarRecorrido());
         document.getElementById('btn-finalizar-recorrido').addEventListener('click', () => this.finalizarRecorrido());
         document.getElementById('btn-marcar-afuera').addEventListener('click', () => this.cambiarEstadoEnfocado('AFUERA', false));
@@ -25,17 +36,33 @@ class ControladorConductor {
         document.getElementById('btn-marcar-ausente').addEventListener('click', () => this.cambiarEstadoEnfocado('NO_SE_PRESENTO', true));
         document.getElementById('btn-volver-lista').addEventListener('click', () => this.cerrarVistaEnfocada());
 
+        // Bloqueo al intentar cerrar pestaña, recargar o regresar mientras el recorrido está activo
+        window.addEventListener('beforeunload', (evento) => {
+            if (this.estaEnRecorridoActivo()) {
+                evento.preventDefault();
+                evento.returnValue = '';
+            }
+        });
+
         await this.cargarDatos();
     }
 
+    intentarCerrarSesion() {
+        if (this.estaEnRecorridoActivo()) {
+            alert('No puedes salir mientras el recorrido está activo (EN_RUTA). Primero presiona "Finalizar Recorrido".');
+            return;
+        }
+        this.mapaGps.detenerRastreoReal();
+        servicioAutenticacion.cerrarSesion();
+    }
+
     async cargarDatos() {
-        const resp = await fetch('api.php?accion=obtener_estado_completo', { cache: 'no-store' });
+        const resp = await fetch(`api.php?accion=obtener_estado_completo&t=${Date.now()}`, { cache: 'no-store' });
         const json = await resp.json();
         if (!json.exito || !json.datos) return;
 
         this.estadoBD = json.datos;
 
-        // 1. Buscar estrictamente el conductor de este usuario
         const idUsuario = Number(this.usuarioActivo.id_usuario);
         this.conductorActual = (this.estadoBD.conductores || []).find(
             (c) => Number(c.id_usuario) === idUsuario
@@ -49,7 +76,6 @@ class ControladorConductor {
         document.getElementById('info-conductor-activo').textContent =
             `${this.conductorActual.nombre} ${this.conductorActual.apellido_paterno} (${this.conductorActual.licencia})`;
 
-        // 2. Filtrar estrictamente las rutas asignadas a su licencia
         this.misRutas = (this.estadoBD.rutas || []).filter(
             (r) => String(r.licencia_conductor) === String(this.conductorActual.licencia)
         );
@@ -74,12 +100,16 @@ class ControladorConductor {
         this.rutaActiva = this.misRutas.find((r) => String(r.codigo_ruta) === String(codigoRuta)) || null;
         if (!this.rutaActiva) return;
 
+        const enRuta = this.estaEnRecorridoActivo();
         document.getElementById('aviso-horario').textContent =
             `Horario asignado: ${this.rutaActiva.horario} | Estado actual: ${this.rutaActiva.estatus_recorrido}`;
 
-        this.mapaGps.inicializar(this.rutaActiva.latitud_actual, this.rutaActiva.longitud_actual, 16);
+        this.mapaGps.inicializar(this.rutaActiva.latitud_actual, this.rutaActiva.longitud_actual, 15, enRuta);
+        if (!enRuta) {
+            this.mapaGps.ocultarMarcador();
+        }
 
-        const enRuta = this.rutaActiva.estatus_recorrido === 'EN_RUTA';
+        document.getElementById('selector-ruta-conductor').disabled = enRuta;
         document.getElementById('btn-iniciar-recorrido').disabled = enRuta;
         document.getElementById('btn-finalizar-recorrido').disabled = !enRuta;
 
@@ -127,6 +157,7 @@ class ControladorConductor {
         });
 
         this.rutaActiva.estatus_recorrido = 'EN_RUTA';
+        document.getElementById('selector-ruta-conductor').disabled = true;
         document.getElementById('btn-iniciar-recorrido').disabled = true;
         document.getElementById('btn-finalizar-recorrido').disabled = false;
         document.getElementById('aviso-horario').textContent =
@@ -136,11 +167,9 @@ class ControladorConductor {
         this.mapaGps.iniciarRastreoReal(
             async (lat, lng, precision) => {
                 const aviso = precision > 200
-                    ? `Señal muy imprecisa (±${precision}m). Activa "Ubicación precisa" en Android.`
+                    ? `Señal imprecisa (±${precision}m). Activa "Ubicación precisa" en tu celular.`
                     : `Transmitiendo GPS real: ${lat.toFixed(5)}, ${lng.toFixed(5)} (±${precision}m)`;
                 document.getElementById('estado-gps-conductor').textContent = aviso;
-
-                if (precision > 500) return; // Ignora saltos falsos de antena/IP
 
                 const ahora = Date.now();
                 if (ahora - this.ultimoEnvioGps >= 2000) {
@@ -164,6 +193,8 @@ class ControladorConductor {
         if (!this.rutaActiva) return;
 
         this.mapaGps.detenerRastreoReal();
+        this.mapaGps.ocultarMarcador();
+
         await this.enviarActualizacionApi({
             codigo_ruta: this.rutaActiva.codigo_ruta,
             estatus_recorrido: 'FINALIZADO',
@@ -171,9 +202,10 @@ class ControladorConductor {
         });
 
         this.rutaActiva.estatus_recorrido = 'FINALIZADO';
+        document.getElementById('selector-ruta-conductor').disabled = false;
         document.getElementById('btn-iniciar-recorrido').disabled = false;
         document.getElementById('btn-finalizar-recorrido').disabled = true;
-        document.getElementById('estado-gps-conductor').textContent = 'Recorrido finalizado. GPS detenido.';
+        document.getElementById('estado-gps-conductor').textContent = 'Recorrido finalizado. Ya puedes salir de forma segura.';
         document.getElementById('aviso-horario').textContent =
             `Horario asignado: ${this.rutaActiva.horario} | Estado actual: FINALIZADO`;
         this.cerrarVistaEnfocada();

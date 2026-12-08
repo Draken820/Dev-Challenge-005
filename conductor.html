@@ -15,7 +15,7 @@
             <h2 style="margin: 0;">EduTransit — Conductor</h2>
             <small id="info-conductor-activo" style="color: #D0BDF4;">Cargando...</small>
         </div>
-        <button type="button" class="boton-secundario" onclick="servicioAutenticacion.cerrarSesion()">
+        <button type="button" id="btn-salir-conductor" class="boton-secundario">
             Salir
         </button>
     </header>
@@ -44,13 +44,11 @@
             <div id="mapa-conductor" style="height: 280px; border-radius: 10px; overflow: hidden;"></div>
         </section>
 
-        <!-- LISTA DE ALUMNOS DE LA RUTA -->
         <section id="panel-lista-alumnos" class="panel">
             <h3 style="margin-top: 0;">Alumnos en Esta Ruta</h3>
             <div id="lista-alumnos-conductor"></div>
         </section>
 
-        <!-- VISTA ENFOCADA DE UN ALUMNO -->
         <section id="panel-alumno-enfocado" class="panel oculto">
             <h3 style="margin-top: 0;">Recolección en Curso</h3>
             <div id="detalle-alumno-enfocado"></div>
@@ -66,10 +64,10 @@
     </main>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="BaseDatosSimulada.js"></script>
-    <script src="ServicioAutenticacion.js"></script>
-    <script src="ServicioMapaGps.js"></script>
-    <script src="ControladorConductor.js"></script>
+    <script src="BaseDatosSimulada.js?v=4"></script>
+    <script src="ServicioAutenticacion.js?v=4"></script>
+    <script src="ServicioMapaGps.js?v=4"></script>
+    <script src="ControladorConductor.js?v=4"></script>
 </body>
 
 </html>
