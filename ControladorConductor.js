@@ -135,8 +135,12 @@ class ControladorConductor {
 
         this.mapaGps.iniciarRastreoReal(
             async (lat, lng, precision) => {
-                document.getElementById('estado-gps-conductor').textContent =
-                    `Transmitiendo GPS real: ${lat.toFixed(5)}, ${lng.toFixed(5)} (±${precision}m)`;
+                const aviso = precision > 200
+                    ? `Señal muy imprecisa (±${precision}m). Activa "Ubicación precisa" en Android.`
+                    : `Transmitiendo GPS real: ${lat.toFixed(5)}, ${lng.toFixed(5)} (±${precision}m)`;
+                document.getElementById('estado-gps-conductor').textContent = aviso;
+
+                if (precision > 500) return; // Ignora saltos falsos de antena/IP
 
                 const ahora = Date.now();
                 if (ahora - this.ultimoEnvioGps >= 2000) {
@@ -221,13 +225,19 @@ class ControladorConductor {
 
     async enviarActualizacionApi(payload) {
         try {
-            await fetch('api.php?accion=actualizar_gps_y_estado', {
+            const resp = await fetch('api.php?accion=actualizar_gps_y_estado', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
             });
+            const json = await resp.json();
+            if (!resp.ok || !json.exito) {
+                document.getElementById('estado-gps-conductor').textContent =
+                    `Error guardando en BD: ${json.mensaje || resp.status}`;
+            }
         } catch (error) {
-            console.error('Error enviando actualización a la API:', error);
+            document.getElementById('estado-gps-conductor').textContent =
+                `Error de red al enviar GPS: ${error.message}`;
         }
     }
 }
