@@ -1,416 +1,237 @@
 class ControladorConductor {
-    constructor(repositorio, autenticacion) {
-        this.repositorio = repositorio;
-        this.autenticacion = autenticacion;
-        this.servicioMapa = new ServicioMapaGps('contenedor-mapa');
-        this.codigoRutaActiva = null;
-        this.matriculaAlumnoEnfocado = null;
-    }
+    constructor() {
+        this.usuarioActivo = servicioAutenticacion.verificarAccesoPorRol('CONDUCTOR');
+        this.mapaGps = new ServicioMapaGps('mapa-conductor');
+        this.estadoBD = null;
+        this.conductorActual = null;
+        this.misRutas = [];
+        this.rutaActiva = null;
+        this.alumnoEnfocado = null;
+        this.ultimoEnvioGps = 0;
 
-    inicializar() {
-        this.autenticacion.verificarAccesoPorRol('CONDUCTOR');
-        this.cargarSelectorDeRutas();
-        this.configurarEventos();
-        this.renderizarVistaCompleta();
-
-        // Si el conductor hace clic en cualquier calle del mapa, mueve la unidad a ese punto exacto y lo guarda en PostgreSQL
-        this.servicioMapa.habilitarSeleccionManualEnMapa((lat, lng) => {
-            document.getElementById('indicador-modo-gps').textContent = `Ubicación fijada (${lat}, ${lng})`;
-            this.guardarCoordenadaRuta(lat, lng, false);
-        });
-    }
-
-    cargarSelectorDeRutas() {
-        const selector = document.getElementById('selector-ruta-conductor');
-        const rutas = this.repositorio.datos.rutas || [];
-        selector.innerHTML = rutas.map(r =>
-            `<option value="${r.codigo_ruta}">${r.codigo_ruta} - ${r.nombre_ruta}</option>`
-        ).join('');
-        if (!this.codigoRutaActiva && rutas.length > 0) {
-            this.codigoRutaActiva = rutas[0].codigo_ruta;
+        if (this.usuarioActivo) {
+            this.iniciar();
         }
     }
 
-    obtenerRutaActual() {
-        return (this.repositorio.datos.rutas || []).find(r => r.codigo_ruta === this.codigoRutaActiva);
+    async iniciar() {
+        document.getElementById('selector-ruta-conductor').addEventListener('change', (e) => {
+            this.seleccionarRuta(e.target.value);
+        });
+        document.getElementById('btn-iniciar-recorrido').addEventListener('click', () => this.iniciarRecorrido());
+        document.getElementById('btn-finalizar-recorrido').addEventListener('click', () => this.finalizarRecorrido());
+        document.getElementById('btn-marcar-afuera').addEventListener('click', () => this.cambiarEstadoEnfocado('AFUERA', false));
+        document.getElementById('btn-marcar-abordo').addEventListener('click', () => this.cambiarEstadoEnfocado('A_BORDO', true));
+        document.getElementById('btn-marcar-ausente').addEventListener('click', () => this.cambiarEstadoEnfocado('NO_SE_PRESENTO', true));
+        document.getElementById('btn-volver-lista').addEventListener('click', () => this.cerrarVistaEnfocada());
+
+        await this.cargarDatos();
     }
 
-    // Comprueba si la hora actual del sistema está dentro del horario establecido en la ruta
-    evaluarHorarioEstablecido(horarioTexto) {
-        const ahora = new Date();
-        const minutosActuales = ahora.getHours() * 60 + ahora.getMinutes();
-        const horaActualFormateada = ahora.toTimeString().slice(0, 5);
+    async cargarDatos() {
+        const resp = await fetch('api.php?accion=obtener_estado_completo', { cache: 'no-store' });
+        const json = await resp.json();
+        if (!json.exito || !json.datos) return;
 
-        const coincidencia = String(horarioTexto || '').match(/(\d{1,2}):(\d{2})\s*a\s*(\d{1,2}):(\d{2})/i);
-        if (!coincidencia) {
-            return {
-                enHorario: true,
-                horaActual: horaActualFormateada,
-                mensaje: `Horario registrado: ${horarioTexto} | Hora actual: ${horaActualFormateada}`
-            };
-        }
+        this.estadoBD = json.datos;
 
-        const minInicio = Number(coincidencia[1]) * 60 + Number(coincidencia[2]);
-        const minFin = Number(coincidencia[3]) * 60 + Number(coincidencia[4]);
-        const dentroDeRango = minutosActuales >= minInicio && minutosActuales <= minFin;
-
-        return {
-            enHorario: dentroDeRango,
-            horaActual: horaActualFormateada,
-            rangoTexto: `${coincidencia[1]}:${coincidencia[2]} a ${coincidencia[3]}:${coincidencia[4]}`,
-            mensaje: dentroDeRango
-                ? `Dentro del horario establecido (${horarioTexto}) - Hora actual: ${horaActualFormateada}`
-                : `Fuera del horario establecido (${horarioTexto}) - Hora actual: ${horaActualFormateada}`
-        };
-    }
-
-    configurarEventos() {
-        document.getElementById('selector-ruta-conductor').addEventListener('change', (evento) => {
-            this.codigoRutaActiva = evento.target.value;
-            this.matriculaAlumnoEnfocado = null;
-            this.renderizarVistaCompleta();
-        });
-
-        document.getElementById('boton-iniciar-viaje').addEventListener('click', () => this.iniciarViaje());
-        document.getElementById('boton-finalizar-viaje').addEventListener('click', () => this.finalizarViaje());
-        document.getElementById('boton-reiniciar-viaje').addEventListener('click', () => this.reiniciarViajeDemo());
-        document.getElementById('boton-actualizar-estado').addEventListener('click', () => this.actualizarEstadoAlumnoEnfocado());
-        document.getElementById('boton-confirmar-recogido').addEventListener('click', () => this.confirmarRecogidoYVolverALista());
-        document.getElementById('boton-marcar-ausente-rapido').addEventListener('click', () => this.marcarNoSePresentoYVolver());
-
-        document.getElementById('boton-gps-simulacion').addEventListener('click', () => {
-            document.getElementById('indicador-modo-gps').textContent = 'Simulación';
-            this.servicioMapa.iniciarSimulacionRecorrido((lat, lng) => {
-                this.guardarCoordenadaRuta(lat, lng, true);
-            });
-        });
-
-        document.getElementById('boton-gps-celular').addEventListener('click', () => {
-            document.getElementById('indicador-modo-gps').textContent = 'GPS Real';
-            this.servicioMapa.iniciarGpsRealCelular(
-                (lat, lng) => this.guardarCoordenadaRuta(lat, lng, false),
-                (mensajeError) => alert(mensajeError)
-            );
-        });
-    }
-
-    guardarCoordenadaRuta(latitud, longitud, esSimulacion) {
-        const ruta = this.obtenerRutaActual();
-        if (!ruta) return;
-        ruta.latitud_actual = latitud;
-        ruta.longitud_actual = longitud;
-        ruta.es_simulacion = esSimulacion;
-
-        this.repositorio.enviarPeticionPhp('actualizar_gps_y_estado', {
-            codigo_ruta: ruta.codigo_ruta,
-            latitud_actual: latitud,
-            longitud_actual: longitud,
-            es_simulacion: esSimulacion
-        });
-    }
-
-    iniciarViaje() {
-        const ruta = this.obtenerRutaActual();
-        if (!ruta) return;
-
-        const validacion = this.evaluarHorarioEstablecido(ruta.horario);
-        if (!validacion.enHorario) {
-            const autorizarFueraDeHora = confirm(
-                `Aviso de Horario:\nLa ruta ${ruta.codigo_ruta} tiene establecido el horario "${ruta.horario}" y la hora actual es ${validacion.horaActual}.\n\n¿Deseas iniciar el recorrido de todas formas en modo extraordinario / demostración?`
-            );
-            if (!autorizarFueraDeHora) {
-                return;
-            }
-        }
-
-        ruta.estatus_recorrido = 'EN_RUTA';
-        this.repositorio.enviarPeticionPhp('actualizar_gps_y_estado', {
-            codigo_ruta: ruta.codigo_ruta,
-            estatus_recorrido: 'EN_RUTA'
-        });
-
-        this.renderizarVistaCompleta();
-
-        // Arranca el movimiento continuo del ícono desde la posición actual
-        document.getElementById('indicador-modo-gps').textContent = 'En movimiento';
-        this.servicioMapa.iniciarSimulacionRecorrido((lat, lng) => {
-            this.guardarCoordenadaRuta(lat, lng, true);
-        });
-    }
-
-    seleccionarAlumnoParaIrPorEl(matriculaAlumno) {
-        this.matriculaAlumnoEnfocado = matriculaAlumno;
-        const asignacion = (this.repositorio.datos.asignaciones || []).find(
-            item => item.matricula_alumno === matriculaAlumno
-        );
-        const ruta = this.obtenerRutaActual();
-
-        if (asignacion && ruta) {
-            asignacion.estatus_alumno = 'EN_CAMINO';
-            const nuevaLat = Number((Number(ruta.latitud_actual) - 0.0015).toFixed(7));
-            const nuevaLng = Number((Number(ruta.longitud_actual) + 0.0015).toFixed(7));
-            ruta.latitud_actual = nuevaLat;
-            ruta.longitud_actual = nuevaLng;
-
-            this.servicioMapa.animarMarcadorHacia(nuevaLat, nuevaLng, 1400);
-
-            this.repositorio.enviarPeticionPhp('actualizar_gps_y_estado', {
-                codigo_ruta: ruta.codigo_ruta,
-                matricula_alumno: matriculaAlumno,
-                estatus_alumno: 'EN_CAMINO',
-                latitud_actual: nuevaLat,
-                longitud_actual: nuevaLng
-            });
-        }
-
-        this.renderizarVistaCompleta();
-    }
-
-    finalizarViaje() {
-        const ruta = this.obtenerRutaActual();
-        if (!ruta) return;
-
-        const asignacionesRuta = (this.repositorio.datos.asignaciones || []).filter(
-            item => item.codigo_ruta === this.codigoRutaActiva
-        );
-        const pendientes = asignacionesRuta.filter(
-            item => item.estatus_alumno === 'EN_ESPERA' || item.estatus_alumno === 'EN_CAMINO' || item.estatus_alumno === 'AFUERA'
+        // 1. Buscar estrictamente el conductor de este usuario
+        const idUsuario = Number(this.usuarioActivo.id_usuario);
+        this.conductorActual = (this.estadoBD.conductores || []).find(
+            (c) => Number(c.id_usuario) === idUsuario
         );
 
-        if (pendientes.length > 0) {
-            const confirmarCierre = confirm(
-                `Aún hay ${pendientes.length} alumno(s) sin marcar como A_BORDO o NO_SE_PRESENTO.\n¿Deseas finalizar el recorrido de todas formas?`
-            );
-            if (!confirmarCierre) return;
-        }
-
-        this.servicioMapa.detenerSimulacionYGps();
-        this.matriculaAlumnoEnfocado = null;
-        ruta.estatus_recorrido = 'FINALIZADO';
-
-        this.repositorio.enviarPeticionPhp('actualizar_gps_y_estado', {
-            codigo_ruta: ruta.codigo_ruta,
-            estatus_recorrido: 'FINALIZADO'
-        });
-        this.renderizarVistaCompleta();
-    }
-
-    async reiniciarViajeDemo() {
-        this.servicioMapa.detenerSimulacionYGps();
-        const ruta = this.obtenerRutaActual();
-        if (!ruta) return;
-
-        ruta.estatus_recorrido = 'DETENIDO';
-        ruta.latitud_actual = 19.6850000;
-        ruta.longitud_actual = -99.0120000;
-        this.matriculaAlumnoEnfocado = null;
-
-        await this.repositorio.enviarPeticionPhp('actualizar_gps_y_estado', {
-            codigo_ruta: ruta.codigo_ruta,
-            estatus_recorrido: 'DETENIDO',
-            latitud_actual: 19.6850000,
-            longitud_actual: -99.0120000
-        });
-
-        const asignacionesRuta = (this.repositorio.datos.asignaciones || []).filter(
-            item => item.codigo_ruta === this.codigoRutaActiva
-        );
-        for (const asignacion of asignacionesRuta) {
-            asignacion.estatus_alumno = 'EN_ESPERA';
-            await this.repositorio.enviarPeticionPhp('actualizar_gps_y_estado', {
-                codigo_ruta: ruta.codigo_ruta,
-                matricula_alumno: asignacion.matricula_alumno,
-                estatus_alumno: 'EN_ESPERA'
-            });
-        }
-
-        this.renderizarVistaCompleta();
-    }
-
-    seleccionarAlumnoParaIrPorEl(matriculaAlumno) {
-        this.matriculaAlumnoEnfocado = matriculaAlumno;
-        const asignacion = (this.repositorio.datos.asignaciones || []).find(
-            item => item.matricula_alumno === matriculaAlumno
-        );
-        const ruta = this.obtenerRutaActual();
-
-        if (asignacion && ruta) {
-            asignacion.estatus_alumno = 'EN_CAMINO';
-            // Ya no modifica latitud_actual ni longitud_actual con valores falsos; conserva tu ubicación real
-            this.repositorio.enviarPeticionPhp('actualizar_gps_y_estado', {
-                codigo_ruta: ruta.codigo_ruta,
-                matricula_alumno: matriculaAlumno,
-                estatus_alumno: 'EN_CAMINO'
-            });
-        }
-
-        this.renderizarVistaCompleta();
-    }
-
-    actualizarEstadoAlumnoEnfocado() {
-        const nuevoEstado = document.getElementById('selector-estado-recoleccion').value;
-        const asignacion = (this.repositorio.datos.asignaciones || []).find(
-            item => item.matricula_alumno === this.matriculaAlumnoEnfocado
-        );
-
-        if (asignacion) {
-            asignacion.estatus_alumno = nuevoEstado;
-            this.repositorio.enviarPeticionPhp('actualizar_gps_y_estado', {
-                codigo_ruta: this.codigoRutaActiva,
-                matricula_alumno: this.matriculaAlumnoEnfocado,
-                estatus_alumno: nuevoEstado
-            });
-            document.getElementById('enfoque-estado-actual').textContent = nuevoEstado;
-        }
-    }
-
-    marcarNoSePresentoYVolver() {
-        document.getElementById('selector-estado-recoleccion').value = 'NO_SE_PRESENTO';
-        this.confirmarRecogidoYVolverALista();
-    }
-
-    confirmarRecogidoYVolverALista() {
-        const estadoSeleccionado = document.getElementById('selector-estado-recoleccion').value;
-        const estadosFinalesValidos = ['A_BORDO', 'NO_SE_PRESENTO', 'ENTREGADO'];
-
-        if (!estadosFinalesValidos.includes(estadoSeleccionado)) {
-            alert('Para volver a la tabla general, selecciona "A_BORDO", "NO_SE_PRESENTO" o "ENTREGADO".');
+        if (!this.conductorActual) {
+            document.getElementById('info-conductor-activo').textContent = 'Usuario sin licencia de conductor vinculada.';
             return;
         }
 
-        const asignacion = (this.repositorio.datos.asignaciones || []).find(
-            item => item.matricula_alumno === this.matriculaAlumnoEnfocado
+        document.getElementById('info-conductor-activo').textContent =
+            `${this.conductorActual.nombre} ${this.conductorActual.apellido_paterno} (${this.conductorActual.licencia})`;
+
+        // 2. Filtrar estrictamente las rutas asignadas a su licencia
+        this.misRutas = (this.estadoBD.rutas || []).filter(
+            (r) => String(r.licencia_conductor) === String(this.conductorActual.licencia)
         );
-        if (asignacion) {
-            asignacion.estatus_alumno = estadoSeleccionado;
+
+        const selector = document.getElementById('selector-ruta-conductor');
+        if (this.misRutas.length === 0) {
+            selector.innerHTML = '<option value="">Sin rutas asignadas</option>';
+            document.getElementById('btn-iniciar-recorrido').disabled = true;
+            return;
         }
 
-        const asignacionesRuta = (this.repositorio.datos.asignaciones || []).filter(
-            item => item.codigo_ruta === this.codigoRutaActiva
-        );
-        const todosAtendidos = asignacionesRuta.every(item =>
-            estadosFinalesValidos.includes(item.estatus_alumno)
-        );
+        selector.innerHTML = this.misRutas
+            .map((r) => `<option value="${r.codigo_ruta}">${r.nombre_ruta} (${r.codigo_ruta}) — ${r.horario}</option>`)
+            .join('');
 
-        const datosActualizacion = {
-            codigo_ruta: this.codigoRutaActiva,
-            matricula_alumno: this.matriculaAlumnoEnfocado,
-            estatus_alumno: estadoSeleccionado
-        };
-
-        if (todosAtendidos && asignacionesRuta.length > 0) {
-            const ruta = this.obtenerRutaActual();
-            if (ruta) ruta.estatus_recorrido = 'FINALIZADO';
-            datosActualizacion.estatus_recorrido = 'FINALIZADO';
-        }
-
-        this.matriculaAlumnoEnfocado = null;
-        this.repositorio.enviarPeticionPhp('actualizar_gps_y_estado', datosActualizacion);
-        this.renderizarVistaCompleta();
+        const codigoInicial = this.rutaActiva ? this.rutaActiva.codigo_ruta : this.misRutas[0].codigo_ruta;
+        selector.value = codigoInicial;
+        this.seleccionarRuta(codigoInicial);
     }
 
-    renderizarVistaCompleta() {
-        const ruta = this.obtenerRutaActual();
-        if (!ruta) return;
+    seleccionarRuta(codigoRuta) {
+        this.rutaActiva = this.misRutas.find((r) => String(r.codigo_ruta) === String(codigoRuta)) || null;
+        if (!this.rutaActiva) return;
 
-        document.getElementById('texto-info-ruta').textContent =
-            `${ruta.nombre_ruta} | Unidad: ${ruta.placas_vehiculo} (${ruta.horario})`;
-        document.getElementById('etiqueta-estado-viaje').textContent = ruta.estatus_recorrido;
+        document.getElementById('aviso-horario').textContent =
+            `Horario asignado: ${this.rutaActiva.horario} | Estado actual: ${this.rutaActiva.estatus_recorrido}`;
 
-        const infoHorario = this.evaluarHorarioEstablecido(ruta.horario);
-        const cajaHorario = document.getElementById('aviso-validacion-horario');
-        cajaHorario.textContent = infoHorario.mensaje;
-        cajaHorario.style.borderLeftColor = infoHorario.enHorario ? '#34d399' : '#fbbf24';
+        this.mapaGps.inicializar(this.rutaActiva.latitud_actual, this.rutaActiva.longitud_actual, 16);
 
-        const panelTabla = document.getElementById('panel-tabla-recoleccion');
-        const panelEnfoque = document.getElementById('panel-enfoque-alumno');
+        const enRuta = this.rutaActiva.estatus_recorrido === 'EN_RUTA';
+        document.getElementById('btn-iniciar-recorrido').disabled = enRuta;
+        document.getElementById('btn-finalizar-recorrido').disabled = !enRuta;
 
-        if (ruta.estatus_recorrido === 'DETENIDO') {
-            panelTabla.classList.add('oculto');
-            panelEnfoque.classList.add('oculto');
-        } else if (this.matriculaAlumnoEnfocado !== null) {
-            panelTabla.classList.add('oculto');
-            panelEnfoque.classList.remove('oculto');
-            this.renderizarTarjetaEnfoqueAlumno();
-        } else {
-            panelEnfoque.classList.add('oculto');
-            panelTabla.classList.remove('oculto');
-            this.renderizarListaAlumnosMovil();
-        }
-
-        this.servicioMapa.inicializarMapa(Number(ruta.latitud_actual), Number(ruta.longitud_actual));
+        this.renderizarAlumnosRuta();
     }
 
-    renderizarListaAlumnosMovil() {
-        const contenedor = document.getElementById('contenedor-lista-alumnos-movil');
-        const asignaciones = (this.repositorio.datos.asignaciones || []).filter(
-            item => item.codigo_ruta === this.codigoRutaActiva
+    renderizarAlumnosRuta() {
+        const contenedor = document.getElementById('lista-alumnos-conductor');
+        const asignaciones = (this.estadoBD.asignaciones || []).filter(
+            (a) => String(a.codigo_ruta) === String(this.rutaActiva.codigo_ruta)
         );
 
-        const totalABordo = asignaciones.filter(a => a.estatus_alumno === 'A_BORDO' || a.estatus_alumno === 'ENTREGADO').length;
-        const totalAusentes = asignaciones.filter(a => a.estatus_alumno === 'NO_SE_PRESENTO').length;
-        document.getElementById('contador-abordaje').textContent =
-            `${totalABordo} a bordo | ${totalAusentes} no se presentó | ${asignaciones.length} total`;
+        if (asignaciones.length === 0) {
+            contenedor.innerHTML = '<p>No hay alumnos asignados a esta ruta.</p>';
+            return;
+        }
 
-        contenedor.innerHTML = asignaciones.map(asignacion => {
-            const alumno = (this.repositorio.datos.alumnos || []).find(
-                alu => alu.matricula === asignacion.matricula_alumno
-            );
-            if (!alumno) return '';
+        contenedor.innerHTML = asignaciones
+            .map((asig) => {
+                const al = (this.estadoBD.alumnos || []).find((x) => String(x.matricula) === String(asig.matricula_alumno));
+                if (!al) return '';
+                return `
+          <div class="panel" style="margin-bottom: 10px; padding: 12px;">
+            <strong>${al.nombre} ${al.apellido_paterno}</strong> (${al.grado_grupo})<br>
+            <small style="color: #D0BDF4;">Parada: ${asig.parada_abordaje}</small><br>
+            <small>Estado: <strong>${asig.estatus_alumno}</strong></small>
+            <div style="margin-top: 8px;">
+              <button type="button" class="boton-azul" style="width: 100%;"
+                onclick="controladorConductor.enfocarAlumno('${al.matricula}')">
+                Ir por alumno
+              </button>
+            </div>
+          </div>`;
+            })
+            .join('');
+    }
 
-            const yaAtendido = ['A_BORDO', 'NO_SE_PRESENTO', 'ENTREGADO'].includes(asignacion.estatus_alumno);
+    async iniciarRecorrido() {
+        if (!this.rutaActiva) return;
 
-            let elementoAccion = '';
-            if (asignacion.estatus_alumno === 'A_BORDO' || asignacion.estatus_alumno === 'ENTREGADO') {
-                elementoAccion = `<span class="texto-pagado">Recogido (${asignacion.estatus_alumno})</span>`;
-            } else if (asignacion.estatus_alumno === 'NO_SE_PRESENTO') {
-                elementoAccion = `<span class="texto-deuda">No se presentó (NO_SE_PRESENTO)</span>`;
-            } else {
-                elementoAccion = `
-          <button class="boton-azul boton-grande-movil" onclick="controladorConductor.seleccionarAlumnoParaIrPorEl('${alumno.matricula}')">
-            Ir por ${alumno.nombre}
-          </button>
-        `;
+        await this.enviarActualizacionApi({
+            codigo_ruta: this.rutaActiva.codigo_ruta,
+            estatus_recorrido: 'EN_RUTA',
+            es_simulacion: false
+        });
+
+        this.rutaActiva.estatus_recorrido = 'EN_RUTA';
+        document.getElementById('btn-iniciar-recorrido').disabled = true;
+        document.getElementById('btn-finalizar-recorrido').disabled = false;
+        document.getElementById('aviso-horario').textContent =
+            `Horario asignado: ${this.rutaActiva.horario} | Estado actual: EN_RUTA`;
+        document.getElementById('estado-gps-conductor').textContent = 'Buscando señal GPS satelital real...';
+
+        this.mapaGps.iniciarRastreoReal(
+            async (lat, lng, precision) => {
+                document.getElementById('estado-gps-conductor').textContent =
+                    `Transmitiendo GPS real: ${lat.toFixed(5)}, ${lng.toFixed(5)} (±${precision}m)`;
+
+                const ahora = Date.now();
+                if (ahora - this.ultimoEnvioGps >= 2000) {
+                    this.ultimoEnvioGps = ahora;
+                    await this.enviarActualizacionApi({
+                        codigo_ruta: this.rutaActiva.codigo_ruta,
+                        estatus_recorrido: 'EN_RUTA',
+                        latitud_actual: lat,
+                        longitud_actual: lng,
+                        es_simulacion: false
+                    });
+                }
+            },
+            (mensajeError) => {
+                document.getElementById('estado-gps-conductor').textContent = `Error GPS: ${mensajeError}`;
             }
-
-            return `
-        <div class="item-alumno-movil ${yaAtendido ? 'recogido' : ''}">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
-            <strong>${alumno.nombre} ${alumno.apellido_paterno} (${alumno.grado_grupo})</strong>
-            <span class="etiqueta-estado">${asignacion.estatus_alumno}</span>
-          </div>
-          <div style="font-size: 13px; color: #D0BDF4;">
-            Dirección: ${asignacion.parada_abordaje}
-          </div>
-          <div>${elementoAccion}</div>
-        </div>
-      `;
-        }).join('');
+        );
     }
 
-    renderizarTarjetaEnfoqueAlumno() {
-        const alumno = (this.repositorio.datos.alumnos || []).find(
-            alu => alu.matricula === this.matriculaAlumnoEnfocado
-        );
-        const asignacion = (this.repositorio.datos.asignaciones || []).find(
-            item => item.matricula_alumno === this.matriculaAlumnoEnfocado
-        );
-        if (!alumno || !asignacion) return;
+    async finalizarRecorrido() {
+        if (!this.rutaActiva) return;
 
-        const tutorRel = this.repositorio.obtenerRelacionTutorDeAlumno(this.matriculaAlumnoEnfocado);
+        this.mapaGps.detenerRastreoReal();
+        await this.enviarActualizacionApi({
+            codigo_ruta: this.rutaActiva.codigo_ruta,
+            estatus_recorrido: 'FINALIZADO',
+            es_simulacion: false
+        });
 
-        document.getElementById('enfoque-nombre-alumno').textContent =
-            `${alumno.nombre} ${alumno.apellido_paterno} ${alumno.apellido_materno || ''}`;
-        document.getElementById('enfoque-grado-alumno').textContent =
-            `${alumno.nivel} - ${alumno.grado_grupo} (Matrícula: ${alumno.matricula})`;
-        document.getElementById('enfoque-direccion-alumno').textContent = asignacion.parada_abordaje;
-        document.getElementById('enfoque-datos-tutor').innerHTML = tutorRel
-            ? `Contacto (${tutorRel.parentesco}): ${tutorRel.nombre} ${tutorRel.apellido_paterno} - Tel: <a href="tel:${tutorRel.telefono}" style="color:#A0D2EB;">${tutorRel.telefono}</a>`
-            : '';
-        document.getElementById('enfoque-estado-actual').textContent = asignacion.estatus_alumno;
-        document.getElementById('selector-estado-recoleccion').value = asignacion.estatus_alumno;
+        this.rutaActiva.estatus_recorrido = 'FINALIZADO';
+        document.getElementById('btn-iniciar-recorrido').disabled = false;
+        document.getElementById('btn-finalizar-recorrido').disabled = true;
+        document.getElementById('estado-gps-conductor').textContent = 'Recorrido finalizado. GPS detenido.';
+        document.getElementById('aviso-horario').textContent =
+            `Horario asignado: ${this.rutaActiva.horario} | Estado actual: FINALIZADO`;
+        this.cerrarVistaEnfocada();
+    }
+
+    async enfocarAlumno(matricula) {
+        const al = (this.estadoBD.alumnos || []).find((x) => String(x.matricula) === String(matricula));
+        const asig = (this.estadoBD.asignaciones || []).find((x) => String(x.matricula_alumno) === String(matricula));
+        const rel = (this.estadoBD.alumno_tutor || []).find((x) => String(x.matricula_alumno) === String(matricula));
+        const tutor = rel ? (this.estadoBD.tutores || []).find((t) => Number(t.id_tutor) === Number(rel.id_tutor)) : null;
+
+        if (!al || !asig) return;
+        this.alumnoEnfocado = al.matricula;
+
+        await this.enviarActualizacionApi({
+            matricula_alumno: al.matricula,
+            estatus_alumno: 'EN_CAMINO'
+        });
+
+        document.getElementById('detalle-alumno-enfocado').innerHTML = `
+      <p><strong>Alumno:</strong> ${al.nombre} ${al.apellido_paterno} (${al.grado_grupo})</p>
+      <p><strong>Dirección / Parada:</strong> ${asig.parada_abordaje}</p>
+      <p><strong>Teléfono Tutor:</strong> ${tutor ? `<a href="tel:${tutor.telefono}" style="color:#A0D2EB;">${tutor.telefono}</a>` : 'No registrado'}</p>
+    `;
+
+        document.getElementById('panel-lista-alumnos').classList.add('oculto');
+        document.getElementById('panel-alumno-enfocado').classList.remove('oculto');
+    }
+
+    async cambiarEstadoEnfocado(nuevoEstado, regresarLista) {
+        if (!this.alumnoEnfocado) return;
+
+        await this.enviarActualizacionApi({
+            matricula_alumno: this.alumnoEnfocado,
+            estatus_alumno: nuevoEstado
+        });
+
+        await this.cargarDatos();
+        if (regresarLista) {
+            this.cerrarVistaEnfocada();
+        }
+    }
+
+    cerrarVistaEnfocada() {
+        this.alumnoEnfocado = null;
+        document.getElementById('panel-alumno-enfocado').classList.add('oculto');
+        document.getElementById('panel-lista-alumnos').classList.remove('oculto');
+    }
+
+    async enviarActualizacionApi(payload) {
+        try {
+            await fetch('api.php?accion=actualizar_gps_y_estado', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+        } catch (error) {
+            console.error('Error enviando actualización a la API:', error);
+        }
     }
 }
 
-const controladorConductor = new ControladorConductor(baseDatos, servicioAutenticacion);
-controladorConductor.inicializar();
+document.addEventListener('DOMContentLoaded', () => {
+    window.controladorConductor = new ControladorConductor();
+});

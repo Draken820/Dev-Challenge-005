@@ -4,73 +4,65 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>EduTransit - Portal de Padres y Tutores</title>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <title>EduTransit - Portal de Tutor</title>
     <link rel="stylesheet" href="Estilos.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 </head>
 
 <body>
-    <header>
-        <div style="display: flex; align-items: center; gap: 12px;">
-            <img src="https://cdn-icons-png.flaticon.com/512/3448/3448339.png" alt="Logo Transporte" width="34"
-                height="34">
-            <div>
-                <h1>EduTransit | Portal Familiar</h1>
-                <p>Seguimiento de Transporte Escolar y Estado de Cuenta</p>
-            </div>
+    <header class="barra-superior">
+        <div>
+            <h2 style="margin: 0;">EduTransit — Portal Familiar</h2>
+            <small id="info-tutor-activo" style="color: #D0BDF4;">Cargando datos...</small>
         </div>
-        <div class="barra-sesion">
-            <label for="selector-hijo">Alumno:</label>
-            <select id="selector-hijo" style="width: auto;"></select>
-            <button class="boton-peligro boton-chico" onclick="servicioAutenticacion.cerrarSesion()">Cerrar
-                Sesión</button>
-        </div>
+        <button type="button" class="boton-secundario" onclick="servicioAutenticacion.cerrarSesion()">
+            Cerrar Sesión
+        </button>
     </header>
 
-    <main class="contenedor-principal">
-        <!-- PASO 1: FICHA DEL ALUMNO Y ESTADO DE CUENTA -->
-        <section id="seccion-resumen-hijo" class="seccion-vista visible">
-            <div class="panel">
-                <h2>Estado del Servicio de Transporte</h2>
-                <div id="contenedor-ficha-alumno"></div>
-                <div style="margin-top: 18px;">
-                    <button id="boton-ir-mapa" class="boton-azul boton-grande-movil">
-                        Abrir Mapa GPS de la Unidad en Tiempo Real
-                    </button>
-                </div>
-            </div>
-
-            <div class="panel">
-                <h2>Historial de Pagos y Adeudos</h2>
-                <div class="aviso-simulacion">
-                    <strong>Pagos en Físico:</strong> Todos los pagos o abonos se realizan directamente en la ventanilla
-                    administrativa del plantel contra entrega de recibo físico.
-                </div>
-                <div id="contenedor-pagos-alumno"></div>
-            </div>
+    <main style="max-width: 960px; margin: 20px auto; padding: 0 16px;">
+        <section class="panel" style="margin-bottom: 18px;">
+            <label for="selector-hijo">Seleccionar Alumno a Consultar</label>
+            <select id="selector-hijo"></select>
+            <p id="mensaje-sin-hijos" class="texto-deuda oculto" style="margin-top: 10px;">
+                No tienes alumnos vinculados a tu cuenta. Solicita al administrador realizar la vinculación.
+            </p>
         </section>
 
-        <!-- PASO 2: MAPA GPS EN TIEMPO REAL -->
-        <section id="seccion-mapa-tutor" class="seccion-vista">
-            <div class="panel columna-completa">
+        <div id="contenido-alumno" class="oculto">
+            <section class="panel" style="margin-bottom: 18px;">
+                <h3 style="margin-top: 0;">Estado del Transporte</h3>
+                <div id="ficha-transporte"></div>
+            </section>
+
+            <section class="panel" style="margin-bottom: 18px;">
                 <div
-                    style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
-                    <div>
-                        <h2 style="margin: 0; border: none;">Ubicación de la Unidad en Tiempo Real</h2>
-                        <p style="margin: 0; font-size: 13px; color: #D0BDF4;">El mapa se actualiza automáticamente cada
-                            2 segundos con el avance del conductor.</p>
-                    </div>
-                    <button id="boton-volver-ficha" class="boton-secundario">Volver a Ficha y Pagos</button>
+                    style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                    <h3 style="margin: 0;">Ubicación GPS en Tiempo Real</h3>
+                    <span id="estado-gps-tutor" style="font-size: 13px; color: #A0D2EB;">Sincronizando...</span>
                 </div>
+                <div id="mapa-tutor" style="height: 360px; border-radius: 10px; overflow: hidden;"></div>
+            </section>
 
-                <div class="aviso-simulacion">
-                    Estado de tu hijo(a): <span id="estado-abordaje-mapa" class="etiqueta-estado">EN_ESPERA</span> |
-                    Estado del recorrido: <span id="estado-recorrido-mapa" class="etiqueta-estado">DETENIDO</span>
+            <section class="panel">
+                <h3 style="margin-top: 0;">Historial de Pagos y Adeudos</h3>
+                <div style="overflow-x: auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Folio</th>
+                                <th>Periodo</th>
+                                <th>Total</th>
+                                <th>Pagado</th>
+                                <th>Adeudo</th>
+                                <th>Estatus</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabla-pagos-tutor"></tbody>
+                    </table>
                 </div>
-
-                <div id="contenedor-mapa"></div>
-            </div>
-        </section>
+            </section>
+        </div>
     </main>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
