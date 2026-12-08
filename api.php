@@ -265,6 +265,30 @@ try {
                     $stmt = $pdo->prepare($sql);
                     $stmt->execute($params);
                     $actualizado = true;
+
+                    // Al finalizar, marca como ENTREGADO a los alumnos de la ruta y guarda fecha/hora local
+                    if (($params[':estatus'] ?? '') === 'FINALIZADO') {
+                        $stmtEnt = $pdo->prepare(
+                            "UPDATE asignaciones
+                             SET estatus_alumno = 'ENTREGADO',
+                                 fecha_hora_entrega = (NOW() AT TIME ZONE 'America/Mexico_City')
+                             WHERE codigo_ruta = :codigo
+                               AND estatus_alumno <> 'NO_SE_PRESENTO'"
+                        );
+                        $stmtEnt->execute([':codigo' => $params[':codigo']]);
+                    }
+
+                    // Al iniciar un nuevo recorrido, limpia entregas anteriores para la siguiente vuelta
+                    if (($params[':estatus'] ?? '') === 'EN_RUTA' && !isset($entrada['latitud_actual'])) {
+                        $stmtReset = $pdo->prepare(
+                            "UPDATE asignaciones
+                             SET estatus_alumno = 'EN_ESPERA',
+                                 fecha_hora_entrega = NULL
+                             WHERE codigo_ruta = :codigo
+                               AND estatus_alumno = 'ENTREGADO'"
+                        );
+                        $stmtReset->execute([':codigo' => $params[':codigo']]);
+                    }
                 }
             }
 
@@ -528,9 +552,15 @@ try {
             responderJson(true, 'Pago registrado correctamente.');
         }
 
-        case 'registrar_abono': {
-            $folio = strtoupper(trim((string)($entrada['folio_pago'] ?? '')));
-            $abono = (float)($entrada['abono'] ?? 0);
+        case 'registrar_abono':
+        case 'abonar_pago':
+        case 'abonar': {
+            $folio = strtoupper(trim((string)($entrada['folio_pago'] ?? $entrada['folio'] ?? '')));
+            $abono = (float)($entrada['abono'] ?? $entrada['monto_abono'] ?? $entrada['monto'] ?? $entrada['cantidad'] ?? 0);
+
+            if ($folio === '' || $abono <= 0) {
+                responderJson(false, 'Folio o monto de abono inválido.', null, 400);
+            }
 
             $stmtP = $pdo->prepare('SELECT monto_total, monto_pagado FROM pagos WHERE folio_pago = :folio');
             $stmtP->execute([':folio' => $folio]);
@@ -539,14 +569,20 @@ try {
                 responderJson(false, 'Folio de pago no encontrado.', null, 404);
             }
 
-            $nuevoPagado = min((float)$pago['monto_total'], (float)$pago['monto_pagado'] + max(0, $abono));
+            $nuevoPagado = min((float)$pago['monto_total'], (float)$pago['monto_pagado'] + $abono);
             $estatus = $nuevoPagado >= (float)$pago['monto_total'] ? 'PAGADO' : ($nuevoPagado > 0 ? 'PARCIAL' : 'PENDIENTE');
 
             $stmtUp = $pdo->prepare(
                 'UPDATE pagos SET monto_pagado = :pag, estatus = :est, fecha_pago = CURRENT_DATE WHERE folio_pago = :folio'
             );
             $stmtUp->execute([':pag' => $nuevoPagado, ':est' => $estatus, ':folio' => $folio]);
-            responderJson(true, 'Abono registrado correctamente.');
+
+            responderJson(true, 'Abono registrado correctamente.', [
+                'folio_pago' => $folio,
+                'monto_pagado' => $nuevoPagado,
+                'adeudo' => max(0, (float)$pago['monto_total'] - $nuevoPagado),
+                'estatus' => $estatus,
+            ]);
         }
 
         case 'eliminar_pago': {
