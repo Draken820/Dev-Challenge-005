@@ -37,6 +37,60 @@ function verificarPasswordSeguro(string $passwordIngresado, string $passwordGuar
     return hash_equals($passwordGuardado, $passwordIngresado);
 }
 
+function verificarRenovacionMensual(PDO $pdo): void
+{
+    $ahora = new DateTime('now', new DateTimeZone('America/Mexico_City'));
+    $meses = [
+        1 => 'Enero', 2 => 'Febrero', 3 => 'Marzo', 4 => 'Abril',
+        5 => 'Mayo', 6 => 'Junio', 7 => 'Julio', 8 => 'Agosto',
+        9 => 'Septiembre', 10 => 'Octubre', 11 => 'Noviembre', 12 => 'Diciembre'
+    ];
+    $numMes = (int)$ahora->format('n');
+    $anio = $ahora->format('Y');
+    $periodoActual = $meses[$numMes] . ' ' . $anio;
+    $prefijoFolio = 'M' . $ahora->format('ym');
+
+    $concepto = $pdo->query(
+        "SELECT clave_concepto, costo FROM conceptos_pago
+         WHERE UPPER(clave_concepto) LIKE 'MENS%' OR LOWER(nombre_concepto) LIKE '%mensualidad%'
+         ORDER BY clave_concepto LIMIT 1"
+    )->fetch();
+
+    if (!$concepto) {
+        return;
+    }
+
+    $alumnos = $pdo->query('SELECT matricula FROM alumnos WHERE activo = TRUE')->fetchAll();
+    if (empty($alumnos)) {
+        return;
+    }
+
+    $stmtExiste = $pdo->prepare(
+        'SELECT 1 FROM pagos WHERE matricula_alumno = :mat AND LOWER(TRIM(periodo)) = LOWER(:per) LIMIT 1'
+    );
+    $stmtInsert = $pdo->prepare(
+        "INSERT INTO pagos (folio_pago, matricula_alumno, clave_concepto, periodo, monto_total, monto_pagado, metodo_pago, estatus, fecha_pago)
+         VALUES (:folio, :mat, :clave, :per, :total, 0.00, 'EFECTIVO', 'PENDIENTE', CURRENT_DATE)
+         ON CONFLICT (folio_pago) DO NOTHING"
+    );
+
+    foreach ($alumnos as $al) {
+        $mat = trim((string)$al['matricula']);
+        $stmtExiste->execute([':mat' => $mat, ':per' => $periodoActual]);
+        if (!$stmtExiste->fetchColumn()) {
+            $matLimpia = preg_replace('/[^A-Z0-9]/', '', strtoupper($mat));
+            $folioAuto = $prefijoFolio . '-' . substr((string)$matLimpia, -10);
+            $stmtInsert->execute([
+                ':folio' => $folioAuto,
+                ':mat' => $mat,
+                ':clave' => $concepto['clave_concepto'],
+                ':per' => $periodoActual,
+                ':total' => (float)$concepto['costo'],
+            ]);
+        }
+    }
+}
+
 try {
     $pdo = ConexionBaseDatos::obtenerConexion();
     $accion = trim((string)($_GET['accion'] ?? ''));
@@ -86,7 +140,7 @@ try {
             $municipio = trim((string)($entrada['municipio'] ?? 'Tecámac'));
             $direccion = trim((string)($entrada['direccion'] ?? ''));
             $correo = strtolower(trim((string)($entrada['correo'] ?? '')));
-            $password = trim((string)($entrada['password'] ?? ''));
+            $password = trim((string)($entrada['password'] ?? '1234'));
 
             if ($nombre === '' || $apPat === '' || $correo === '' || $password === '') {
                 responderJson(false, 'Faltan campos obligatorios para el registro.', null, 400);
@@ -133,6 +187,8 @@ try {
         // 2. CONSULTA GLOBAL Y FILTRADA POR TUTOR
         // =========================================================
         case 'obtener_estado_completo': {
+            verificarRenovacionMensual($pdo);
+
             $usuarioSesion = $_SESSION['usuario'] ?? null;
             $rolActivo = strtoupper(trim((string)($usuarioSesion['rol'] ?? ($_GET['rol'] ?? ''))));
             $idUsuarioActivo = (int)($usuarioSesion['id_usuario'] ?? ($_GET['id_usuario'] ?? 0));
@@ -195,10 +251,10 @@ try {
                 $conductores = $stmtConductores->fetchAll();
 
                 $stmtPagos = $pdo->prepare(
-                    'SELECT p.*, (p.monto_total - p.monto_pagado) AS adeudo FROM pagos p
+                    'SELECT p.*, GREATEST(0, p.monto_total - p.monto_pagado) AS adeudo FROM pagos p
                      INNER JOIN alumno_tutor rel ON rel.matricula_alumno = p.matricula_alumno
                      WHERE rel.id_tutor = :id_t
-                     ORDER BY p.folio_pago DESC'
+                     ORDER BY p.fecha_pago DESC, p.folio_pago DESC'
                 );
                 $stmtPagos->execute([':id_t' => $idTutor]);
                 $pagos = $stmtPagos->fetchAll();
@@ -228,7 +284,7 @@ try {
                 'rutas' => $pdo->query('SELECT * FROM rutas ORDER BY codigo_ruta')->fetchAll(),
                 'asignaciones' => $pdo->query('SELECT * FROM asignaciones ORDER BY matricula_alumno')->fetchAll(),
                 'conceptos_pago' => $pdo->query('SELECT * FROM conceptos_pago ORDER BY clave_concepto')->fetchAll(),
-                'pagos' => $pdo->query('SELECT *, (monto_total - monto_pagado) AS adeudo FROM pagos ORDER BY folio_pago DESC')->fetchAll(),
+                'pagos' => $pdo->query('SELECT *, GREATEST(0, monto_total - monto_pagado) AS adeudo FROM pagos ORDER BY fecha_pago DESC, folio_pago DESC')->fetchAll(),
             ];
             responderJson(true, 'Conectado correctamente a PostgreSQL.', $datos);
         }
@@ -266,7 +322,6 @@ try {
                     $stmt->execute($params);
                     $actualizado = true;
 
-                    // Al finalizar, marca como ENTREGADO a los alumnos de la ruta y guarda fecha/hora local
                     if (($params[':estatus'] ?? '') === 'FINALIZADO') {
                         $stmtEnt = $pdo->prepare(
                             "UPDATE asignaciones
@@ -278,7 +333,6 @@ try {
                         $stmtEnt->execute([':codigo' => $params[':codigo']]);
                     }
 
-                    // Al iniciar un nuevo recorrido, limpia entregas anteriores para la siguiente vuelta
                     if (($params[':estatus'] ?? '') === 'EN_RUTA' && !isset($entrada['latitud_actual'])) {
                         $stmtReset = $pdo->prepare(
                             "UPDATE asignaciones
@@ -313,6 +367,84 @@ try {
         // =========================================================
         // 4. CRUD ADMINISTRADOR
         // =========================================================
+        case 'guardar_tutor': {
+            $idTutor = !empty($entrada['id_tutor']) ? (int)$entrada['id_tutor'] : 0;
+            $nombre = trim((string)($entrada['nombre'] ?? ''));
+            $apPat = trim((string)($entrada['apellido_paterno'] ?? ''));
+            $apMat = trim((string)($entrada['apellido_materno'] ?? ''));
+            $telefono = trim((string)($entrada['telefono'] ?? ''));
+            $municipio = trim((string)($entrada['municipio'] ?? 'Tecámac'));
+            $direccion = trim((string)($entrada['direccion'] ?? ''));
+            $correo = strtolower(trim((string)($entrada['correo'] ?? '')));
+
+            if ($idTutor > 0) {
+                $stmt = $pdo->prepare(
+                    'UPDATE tutores
+                     SET nombre = :nom, apellido_paterno = :ap_p, apellido_materno = :ap_m,
+                         telefono = :tel, direccion = :dir, municipio = :mun
+                     WHERE id_tutor = :id_t'
+                );
+                $stmt->execute([
+                    ':nom' => $nombre,
+                    ':ap_p' => $apPat,
+                    ':ap_m' => $apMat,
+                    ':tel' => $telefono,
+                    ':dir' => $direccion,
+                    ':mun' => $municipio,
+                    ':id_t' => $idTutor,
+                ]);
+                responderJson(true, 'Tutor actualizado correctamente.');
+            }
+
+            if ($correo === '') {
+                responderJson(false, 'El correo del tutor es obligatorio.', null, 400);
+            }
+
+            $pdo->beginTransaction();
+            try {
+                $stmtExist = $pdo->prepare('SELECT id_usuario FROM usuarios WHERE LOWER(correo) = :correo');
+                $stmtExist->execute([':correo' => $correo]);
+                $idExistente = $stmtExist->fetchColumn();
+
+                if ($idExistente) {
+                    $idUsuario = (int)$idExistente;
+                } else {
+                    $stmtU = $pdo->prepare(
+                        "INSERT INTO usuarios (correo, password, rol) VALUES (:c, :p, 'TUTOR') RETURNING id_usuario"
+                    );
+                    $stmtU->execute([':c' => $correo, ':p' => password_hash('1234', PASSWORD_BCRYPT)]);
+                    $idUsuario = (int)$stmtU->fetchColumn();
+                }
+
+                $stmtT = $pdo->prepare(
+                    'INSERT INTO tutores (id_usuario, nombre, apellido_paterno, apellido_materno, telefono, direccion, municipio)
+                     VALUES (:id_u, :nom, :ap_p, :ap_m, :tel, :dir, :mun)'
+                );
+                $stmtT->execute([
+                    ':id_u' => $idUsuario,
+                    ':nom' => $nombre,
+                    ':ap_p' => $apPat,
+                    ':ap_m' => $apMat,
+                    ':tel' => $telefono,
+                    ':dir' => $direccion,
+                    ':mun' => $municipio,
+                ]);
+
+                $pdo->commit();
+                responderJson(true, 'Tutor registrado correctamente (contraseña inicial: 1234).');
+            } catch (Throwable $e) {
+                $pdo->rollBack();
+                throw $e;
+            }
+        }
+
+        case 'eliminar_tutor': {
+            $idTutor = (int)($entrada['id_tutor'] ?? 0);
+            $stmt = $pdo->prepare('DELETE FROM tutores WHERE id_tutor = :id_t');
+            $stmt->execute([':id_t' => $idTutor]);
+            responderJson(true, 'Tutor eliminado correctamente.');
+        }
+
         case 'guardar_vehiculo': {
             $stmt = $pdo->prepare(
                 'INSERT INTO vehiculos (placas, modelo, color, capacidad, poliza_seguro, estatus)
@@ -349,19 +481,28 @@ try {
 
             $pdo->beginTransaction();
             try {
-                if ($idUsuario === null && $correo !== '') {
-                    $stmtExist = $pdo->prepare('SELECT id_usuario FROM usuarios WHERE LOWER(correo) = :correo');
-                    $stmtExist->execute([':correo' => $correo]);
-                    $idExistente = $stmtExist->fetchColumn();
+                if ($idUsuario === null) {
+                    $stmtCur = $pdo->prepare('SELECT id_usuario FROM conductores WHERE licencia = :lic');
+                    $stmtCur->execute([':lic' => $licencia]);
+                    $idActual = $stmtCur->fetchColumn();
 
-                    if ($idExistente) {
-                        $idUsuario = (int)$idExistente;
+                    if ($idActual) {
+                        $idUsuario = (int)$idActual;
                     } else {
-                        $stmtU = $pdo->prepare(
-                            "INSERT INTO usuarios (correo, password, rol) VALUES (:c, :p, 'CONDUCTOR') RETURNING id_usuario"
-                        );
-                        $stmtU->execute([':c' => $correo, ':p' => password_hash($password, PASSWORD_BCRYPT)]);
-                        $idUsuario = (int)$stmtU->fetchColumn();
+                        $correoAuto = $correo !== '' ? $correo : strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $licencia)) . '@edutransit.mx';
+                        $stmtExist = $pdo->prepare('SELECT id_usuario FROM usuarios WHERE LOWER(correo) = :correo');
+                        $stmtExist->execute([':correo' => $correoAuto]);
+                        $idExistente = $stmtExist->fetchColumn();
+
+                        if ($idExistente) {
+                            $idUsuario = (int)$idExistente;
+                        } else {
+                            $stmtU = $pdo->prepare(
+                                "INSERT INTO usuarios (correo, password, rol) VALUES (:c, :p, 'CONDUCTOR') RETURNING id_usuario"
+                            );
+                            $stmtU->execute([':c' => $correoAuto, ':p' => password_hash($password, PASSWORD_BCRYPT)]);
+                            $idUsuario = (int)$stmtU->fetchColumn();
+                        }
                     }
                 }
 
@@ -395,7 +536,7 @@ try {
         }
 
         case 'eliminar_conductor': {
-            $stmt = $pdo->prepare('DELETE FROM conductores WHERE licencia = :lic');
+            $stmt =$pdo->prepare('DELETE FROM conductores WHERE licencia = :lic');
             $stmt->execute([':lic' => trim((string)($entrada['licencia'] ?? ''))]);
             responderJson(true, 'Conductor eliminado.');
         }
@@ -410,8 +551,7 @@ try {
                    horario = EXCLUDED.horario,
                    placas_vehiculo = EXCLUDED.placas_vehiculo,
                    licencia_conductor = EXCLUDED.licencia_conductor'
-            );
-            $stmt->execute([
+            );$stmt->execute([
                 ':cod' => strtoupper(trim((string)($entrada['codigo_ruta'] ?? ''))),
                 ':nom' => trim((string)($entrada['nombre_ruta'] ?? '')),
                 ':turno' => strtoupper(trim((string)($entrada['turno'] ?? 'MATUTINO'))),
@@ -426,13 +566,32 @@ try {
         }
 
         case 'eliminar_ruta': {
-            $stmt = $pdo->prepare('DELETE FROM rutas WHERE codigo_ruta = :cod');
+            $stmt =$pdo->prepare('DELETE FROM rutas WHERE codigo_ruta = :cod');
             $stmt->execute([':cod' => trim((string)($entrada['codigo_ruta'] ?? ''))]);
             responderJson(true, 'Ruta eliminada.');
         }
 
         case 'guardar_alumno': {
             $matricula = strtoupper(trim((string)($entrada['matricula'] ?? '')));
+            $codigoRuta = strtoupper(trim((string)($entrada['codigo_ruta'] ?? '')));
+            $parada = trim((string)($entrada['parada_abordaje'] ?? ''));
+
+            // Validar capacidad de la ruta si se envió codigo_ruta
+            if ($codigoRuta !== '') {$stmtCap = $pdo->prepare(
+                    'SELECT v.capacidad,
+                            (SELECT COUNT(*) FROM asignaciones a
+                             WHERE a.codigo_ruta = r.codigo_ruta AND a.matricula_alumno <> :mat) AS ocupados
+                     FROM rutas r
+                     INNER JOIN vehiculos v ON v.placas = r.placas_vehiculo
+                     WHERE r.codigo_ruta = :cod'
+                );$stmtCap->execute([':mat' => $matricula, ':cod' =>$codigoRuta]);
+                $infoCap =$stmtCap->fetch();
+
+                if ($infoCap && (int)$infoCap['ocupados'] >= (int)$infoCap['capacidad']) {
+                    responderJson(false, 'La unidad asignada a esa ruta ya alcanzó su capacidad máxima.', null, 409);
+                }
+            }
+
             $pdo->beginTransaction();
             try {
                 $stmt = $pdo->prepare(
@@ -444,8 +603,7 @@ try {
                        apellido_materno = EXCLUDED.apellido_materno,
                        nivel = EXCLUDED.nivel,
                        grado_grupo = EXCLUDED.grado_grupo'
-                );
-                $stmt->execute([
+                );$stmt->execute([
                     ':mat' => $matricula,
                     ':nom' => trim((string)($entrada['nombre'] ?? '')),
                     ':ap_p' => trim((string)($entrada['apellido_paterno'] ?? '')),
@@ -455,138 +613,136 @@ try {
                 ]);
 
                 if (!empty($entrada['id_tutor'])) {
+                    $stmtDelRel =$pdo->prepare('DELETE FROM alumno_tutor WHERE matricula_alumno = :mat');
+                    $stmtDelRel->execute([':mat' =>$matricula]);
+
                     $stmtRel = $pdo->prepare(
                         'INSERT INTO alumno_tutor (matricula_alumno, id_tutor, parentesco)
-                         VALUES (:mat, :id_t, :par)
-                         ON CONFLICT (matricula_alumno, id_tutor) DO UPDATE SET parentesco = EXCLUDED.parentesco'
-                    );
-                    $stmtRel->execute([
+                         VALUES (:mat, :id_t, :par)'
+                    );$stmtRel->execute([
                         ':mat' => $matricula,
                         ':id_t' => (int)$entrada['id_tutor'],
-                        ':par' => strtoupper(trim((string)($entrada['parentesco'] ?? 'TUTOR'))),
+                        ':par' => strtoupper(trim((string)($entrada['parentesco_tutor'] ?? $entrada['parentesco'] ?? 'TUTOR'))),
+                    ]);
+                }
+
+                if ($codigoRuta !== '') {
+                    $stmtAsig =$pdo->prepare(
+                        "INSERT INTO asignaciones (matricula_alumno, codigo_ruta, parada_abordaje, estatus_alumno)
+                         VALUES (:mat, :cod, :parada, 'EN_ESPERA')
+                         ON CONFLICT (matricula_alumno) DO UPDATE SET
+                           codigo_ruta = EXCLUDED.codigo_ruta,
+                           parada_abordaje = EXCLUDED.parada_abordaje"
+                    );
+                    $stmtAsig->execute([
+                        ':mat' => $matricula,
+                        ':cod' => $codigoRuta,
+                        ':parada' => $parada,
                     ]);
                 }
 
                 $pdo->commit();
                 responderJson(true, 'Alumno guardado correctamente.');
-            } catch (Throwable $e) {
-                $pdo->rollBack();
+            } catch (Throwable $e) {$pdo->rollBack();
                 throw $e;
             }
         }
 
         case 'eliminar_alumno': {
-            $stmt = $pdo->prepare('DELETE FROM alumnos WHERE matricula = :mat');
+            $stmt =$pdo->prepare('DELETE FROM alumnos WHERE matricula = :mat');
             $stmt->execute([':mat' => trim((string)($entrada['matricula'] ?? ''))]);
             responderJson(true, 'Alumno eliminado.');
         }
 
-        case 'guardar_asignacion': {
-            $matricula = strtoupper(trim((string)($entrada['matricula_alumno'] ?? '')));
-            $codigoRuta = strtoupper(trim((string)($entrada['codigo_ruta'] ?? '')));
-            $parada = trim((string)($entrada['parada_abordaje'] ?? ''));
-
-            // Validar capacidad del vehículo asignado a la ruta
-            $stmtCap = $pdo->prepare(
-                'SELECT v.capacidad,
-                        (SELECT COUNT(*) FROM asignaciones a
-                         WHERE a.codigo_ruta = r.codigo_ruta AND a.matricula_alumno <> :mat) AS ocupados
-                 FROM rutas r
-                 INNER JOIN vehiculos v ON v.placas = r.placas_vehiculo
-                 WHERE r.codigo_ruta = :cod'
-            );
-            $stmtCap->execute([':mat' => $matricula, ':cod' => $codigoRuta]);
-            $infoCap = $stmtCap->fetch();
-
-            if ($infoCap && (int)$infoCap['ocupados'] >= (int)$infoCap['capacidad']) {
-                responderJson(false, 'La unidad asignada a esta ruta ya alcanzó su capacidad máxima.', null, 409);
-            }
-
+        case 'guardar_concepto': {
             $stmt = $pdo->prepare(
-                "INSERT INTO asignaciones (matricula_alumno, codigo_ruta, parada_abordaje, estatus_alumno)
-                 VALUES (:mat, :cod, :parada, 'EN_ESPERA')
-                 ON CONFLICT (matricula_alumno) DO UPDATE SET
-                   codigo_ruta = EXCLUDED.codigo_ruta,
-                   parada_abordaje = EXCLUDED.parada_abordaje"
-            );
-            $stmt->execute([
-                ':mat' => $matricula,
-                ':cod' => $codigoRuta,
-                ':parada' => $parada,
+                'INSERT INTO conceptos_pago (clave_concepto, nombre_concepto, costo)
+                 VALUES (:clave, :nom, :costo)
+                 ON CONFLICT (clave_concepto) DO UPDATE SET
+                   nombre_concepto = EXCLUDED.nombre_concepto,
+                   costo = EXCLUDED.costo'
+            );$stmt->execute([
+                ':clave' => strtoupper(trim((string)($entrada['clave_concepto'] ?? ''))),
+                ':nom' => trim((string)($entrada['nombre_concepto'] ?? '')),
+                ':costo' => (float)($entrada['costo'] ?? 0),
             ]);
-            responderJson(true, 'Asignación guardada correctamente.');
+            responderJson(true, 'Concepto guardado correctamente.');
         }
 
-        case 'eliminar_asignacion': {
-            $stmt = $pdo->prepare('DELETE FROM asignaciones WHERE matricula_alumno = :mat');
-            $stmt->execute([':mat' => trim((string)($entrada['matricula_alumno'] ?? ''))]);
-            responderJson(true, 'Asignación eliminada.');
+        case 'eliminar_concepto': {
+            $stmt =$pdo->prepare('DELETE FROM conceptos_pago WHERE clave_concepto = :clave');
+            $stmt->execute([':clave' => trim((string)($entrada['clave_concepto'] ?? ''))]);
+            responderJson(true, 'Concepto eliminado.');
         }
 
         case 'guardar_pago': {
             $folio = strtoupper(trim((string)($entrada['folio_pago'] ?? '')));
-            $total = (float)($entrada['monto_total'] ?? 0);
-            $pagado = (float)($entrada['monto_pagado'] ?? 0);
-            $estatus = $pagado >= $total ? 'PAGADO' : ($pagado > 0 ? 'PARCIAL' : 'PENDIENTE');
+            $clave = strtoupper(trim((string)($entrada['clave_concepto'] ?? 'MENS-2026')));
+            $total = isset($entrada['monto_total']) && is_numeric($entrada['monto_total']) ? (float)$entrada['monto_total'] : 0.0;
+
+            if ($total <= 0) {$stmtC = $pdo->prepare('SELECT costo FROM conceptos_pago WHERE clave_concepto = :clave');$stmtC->execute([':clave' => $clave]);$costoConcepto = $stmtC->fetchColumn();$total = $costoConcepto !== false ? (float)$costoConcepto : 850.00;
+            }
+
+            $pagado = isset($entrada['monto_pagado']) && is_numeric($entrada['monto_pagado']) ? (float)$entrada['monto_pagado'] : 0.0;
+            $estatus =$pagado >= $total ? 'PAGADO' : ($pagado > 0 ? 'PARCIAL' : 'PENDIENTE');
 
             $stmt = $pdo->prepare(
                 'INSERT INTO pagos (folio_pago, matricula_alumno, clave_concepto, periodo, monto_total, monto_pagado, metodo_pago, estatus, fecha_pago)
                  VALUES (:folio, :mat, :clave, :per, :tot, :pag, :met, :est, CURRENT_DATE)
                  ON CONFLICT (folio_pago) DO UPDATE SET
+                   matricula_alumno = EXCLUDED.matricula_alumno,
+                   clave_concepto = EXCLUDED.clave_concepto,
+                   periodo = EXCLUDED.periodo,
                    monto_total = EXCLUDED.monto_total,
-                   monto_pagado = EXCLUDED.monto_pagado,
-                   metodo_pago = EXCLUDED.metodo_pago,
-                   estatus = EXCLUDED.estatus,
                    fecha_pago = CURRENT_DATE'
-            );
-            $stmt->execute([
+            );$stmt->execute([
                 ':folio' => $folio,
                 ':mat' => strtoupper(trim((string)($entrada['matricula_alumno'] ?? ''))),
-                ':clave' => strtoupper(trim((string)($entrada['clave_concepto'] ?? 'MENS-2026'))),
+                ':clave' => $clave,
                 ':per' => trim((string)($entrada['periodo'] ?? '')),
                 ':tot' => $total,
                 ':pag' => $pagado,
                 ':met' => strtoupper(trim((string)($entrada['metodo_pago'] ?? 'EFECTIVO'))),
                 ':est' => $estatus,
             ]);
-            responderJson(true, 'Pago registrado correctamente.');
+            responderJson(true, 'Cargo registrado correctamente.');
         }
 
         case 'registrar_abono':
         case 'abonar_pago':
-        case 'abonar': {
-            $folio = strtoupper(trim((string)($entrada['folio_pago'] ?? $entrada['folio'] ?? '')));
-            $abono = (float)($entrada['abono'] ?? $entrada['monto_abono'] ?? $entrada['monto'] ?? $entrada['cantidad'] ?? 0);
+        case 'abonar':
+        case 'actualizar_pago': {
+            $folio = strtoupper(trim((string)($entrada['folio_pago'] ?? $entrada['folio'] ?? '')));$abono = (float)($entrada['abono'] ?? $entrada['monto_abono'] ?? $entrada['monto'] ?? $entrada['cantidad'] ?? 0);
 
-            if ($folio === '' || $abono <= 0) {
+            if ($folio === '' ||$abono <= 0) {
                 responderJson(false, 'Folio o monto de abono inválido.', null, 400);
             }
 
-            $stmtP = $pdo->prepare('SELECT monto_total, monto_pagado FROM pagos WHERE folio_pago = :folio');
-            $stmtP->execute([':folio' => $folio]);
-            $pago = $stmtP->fetch();
+            $stmtP =$pdo->prepare('SELECT monto_total, monto_pagado FROM pagos WHERE folio_pago = :folio');
+            $stmtP->execute([':folio' =>$folio]);
+            $pago =$stmtP->fetch();
             if (!$pago) {
                 responderJson(false, 'Folio de pago no encontrado.', null, 404);
             }
 
-            $nuevoPagado = min((float)$pago['monto_total'], (float)$pago['monto_pagado'] + $abono);
-            $estatus = $nuevoPagado >= (float)$pago['monto_total'] ? 'PAGADO' : ($nuevoPagado > 0 ? 'PARCIAL' : 'PENDIENTE');
+            $nuevoPagado = min((float)$pago['monto_total'], (float)$pago['monto_pagado'] +$abono);
+            $estatus =$nuevoPagado >= (float)$pago['monto_total'] ? 'PAGADO' : ($nuevoPagado > 0 ? 'PARCIAL' : 'PENDIENTE');
 
-            $stmtUp = $pdo->prepare(
+            $stmtUp =$pdo->prepare(
                 'UPDATE pagos SET monto_pagado = :pag, estatus = :est, fecha_pago = CURRENT_DATE WHERE folio_pago = :folio'
             );
-            $stmtUp->execute([':pag' => $nuevoPagado, ':est' => $estatus, ':folio' => $folio]);
+            $stmtUp->execute([':pag' =>$nuevoPagado, ':est' => $estatus, ':folio' =>$folio]);
 
             responderJson(true, 'Abono registrado correctamente.', [
                 'folio_pago' => $folio,
                 'monto_pagado' => $nuevoPagado,
-                'adeudo' => max(0, (float)$pago['monto_total'] - $nuevoPagado),
+                'adeudo' => max(0, (float)$pago['monto_total'] -$nuevoPagado),
                 'estatus' => $estatus,
             ]);
         }
 
         case 'eliminar_pago': {
-            $stmt = $pdo->prepare('DELETE FROM pagos WHERE folio_pago = :folio');
+            $stmt =$pdo->prepare('DELETE FROM pagos WHERE folio_pago = :folio');
             $stmt->execute([':folio' => trim((string)($entrada['folio_pago'] ?? ''))]);
             responderJson(true, 'Pago eliminado.');
         }
@@ -596,6 +752,6 @@ try {
     }
 } catch (PDOException $e) {
     responderJson(false, 'Error de base de datos: ' . $e->getMessage(), null, 500);
-} catch (Throwable $e) {
+} catch (Throwable$e) {
     responderJson(false, 'Error interno del servidor: ' . $e->getMessage(), null, 500);
 }
