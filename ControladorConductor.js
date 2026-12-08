@@ -36,7 +36,6 @@ class ControladorConductor {
         document.getElementById('btn-marcar-ausente').addEventListener('click', () => this.cambiarEstadoEnfocado('NO_SE_PRESENTO', true));
         document.getElementById('btn-volver-lista').addEventListener('click', () => this.cerrarVistaEnfocada());
 
-        // Bloqueo al intentar cerrar pestaña, recargar o regresar mientras el recorrido está activo
         window.addEventListener('beforeunload', (evento) => {
             if (this.estaEnRecorridoActivo()) {
                 evento.preventDefault();
@@ -57,43 +56,47 @@ class ControladorConductor {
     }
 
     async cargarDatos() {
-        const resp = await fetch(`api.php?accion=obtener_estado_completo&t=${Date.now()}`, { cache: 'no-store' });
-        const json = await resp.json();
-        if (!json.exito || !json.datos) return;
+        try {
+            const resp = await fetch(`api.php?accion=obtener_estado_completo&t=${Date.now()}`, { cache: 'no-store' });
+            const json = await resp.json();
+            if (!json.exito || !json.datos) return;
 
-        this.estadoBD = json.datos;
+            this.estadoBD = json.datos;
 
-        const idUsuario = Number(this.usuarioActivo.id_usuario);
-        this.conductorActual = (this.estadoBD.conductores || []).find(
-            (c) => Number(c.id_usuario) === idUsuario
-        );
+            const idUsuario = Number(this.usuarioActivo.id_usuario);
+            this.conductorActual = (this.estadoBD.conductores || []).find(
+                (c) => Number(c.id_usuario) === idUsuario
+            );
 
-        if (!this.conductorActual) {
-            document.getElementById('info-conductor-activo').textContent = 'Usuario sin licencia de conductor vinculada.';
-            return;
+            if (!this.conductorActual) {
+                document.getElementById('info-conductor-activo').textContent = 'Usuario sin licencia de conductor vinculada.';
+                return;
+            }
+
+            document.getElementById('info-conductor-activo').textContent =
+                `${this.conductorActual.nombre} ${this.conductorActual.apellido_paterno} (${this.conductorActual.licencia})`;
+
+            this.misRutas = (this.estadoBD.rutas || []).filter(
+                (r) => String(r.licencia_conductor) === String(this.conductorActual.licencia)
+            );
+
+            const selector = document.getElementById('selector-ruta-conductor');
+            if (this.misRutas.length === 0) {
+                selector.innerHTML = '<option value="">Sin rutas asignadas</option>';
+                document.getElementById('btn-iniciar-recorrido').disabled = true;
+                return;
+            }
+
+            selector.innerHTML = this.misRutas
+                .map((r) => `<option value="${r.codigo_ruta}">${r.nombre_ruta} (${r.codigo_ruta}) — ${r.horario}</option>`)
+                .join('');
+
+            const codigoInicial = this.rutaActiva ? this.rutaActiva.codigo_ruta : this.misRutas[0].codigo_ruta;
+            selector.value = codigoInicial;
+            this.seleccionarRuta(codigoInicial);
+        } catch (error) {
+            console.error('Error cargando datos del conductor:', error);
         }
-
-        document.getElementById('info-conductor-activo').textContent =
-            `${this.conductorActual.nombre} ${this.conductorActual.apellido_paterno} (${this.conductorActual.licencia})`;
-
-        this.misRutas = (this.estadoBD.rutas || []).filter(
-            (r) => String(r.licencia_conductor) === String(this.conductorActual.licencia)
-        );
-
-        const selector = document.getElementById('selector-ruta-conductor');
-        if (this.misRutas.length === 0) {
-            selector.innerHTML = '<option value="">Sin rutas asignadas</option>';
-            document.getElementById('btn-iniciar-recorrido').disabled = true;
-            return;
-        }
-
-        selector.innerHTML = this.misRutas
-            .map((r) => `<option value="${r.codigo_ruta}">${r.nombre_ruta} (${r.codigo_ruta}) — ${r.horario}</option>`)
-            .join('');
-
-        const codigoInicial = this.rutaActiva ? this.rutaActiva.codigo_ruta : this.misRutas[0].codigo_ruta;
-        selector.value = codigoInicial;
-        this.seleccionarRuta(codigoInicial);
     }
 
     seleccionarRuta(codigoRuta) {
@@ -156,6 +159,7 @@ class ControladorConductor {
             es_simulacion: false
         });
 
+        await this.cargarDatos();
         this.rutaActiva.estatus_recorrido = 'EN_RUTA';
         document.getElementById('selector-ruta-conductor').disabled = true;
         document.getElementById('btn-iniciar-recorrido').disabled = true;
@@ -201,11 +205,12 @@ class ControladorConductor {
             es_simulacion: false
         });
 
-        this.rutaActiva.estatus_recorrido = 'FINALIZADO';
+        await this.cargarDatos();
         document.getElementById('selector-ruta-conductor').disabled = false;
         document.getElementById('btn-iniciar-recorrido').disabled = false;
         document.getElementById('btn-finalizar-recorrido').disabled = true;
-        document.getElementById('estado-gps-conductor').textContent = 'Recorrido finalizado. Ya puedes salir de forma segura.';
+        document.getElementById('estado-gps-conductor').textContent =
+            'Recorrido finalizado. Alumnos marcados como ENTREGADO. Ya puedes salir.';
         document.getElementById('aviso-horario').textContent =
             `Horario asignado: ${this.rutaActiva.horario} | Estado actual: FINALIZADO`;
         this.cerrarVistaEnfocada();

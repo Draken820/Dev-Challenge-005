@@ -14,10 +14,13 @@ class ControladorTutor {
   }
 
   async iniciar() {
-    document.getElementById('selector-hijo').addEventListener('change', (e) => {
-      this.matriculaSeleccionada = e.target.value;
-      this.renderizarAlumnoSeleccionado(true);
-    });
+    const selector = document.getElementById('selector-hijo');
+    if (selector) {
+      selector.addEventListener('change', (e) => {
+        this.matriculaSeleccionada = e.target.value;
+        this.renderizarAlumnoSeleccionado(true);
+      });
+    }
 
     await this.sincronizarDatos(true);
     this.intervaloSync = setInterval(() => this.sincronizarDatos(false), 2500);
@@ -118,14 +121,31 @@ class ControladorTutor {
       this.mapaGps.inicializar(19.7129, -98.9689, 14, false);
       this.mapaGps.ocultarMarcador();
     } else {
+      let bloqueEntrega = '';
+      if (asignacion.fecha_hora_entrega) {
+        const fechaObj = new Date(String(asignacion.fecha_hora_entrega).replace(' ', 'T'));
+        const fechaTexto = Number.isNaN(fechaObj.getTime())
+          ? asignacion.fecha_hora_entrega
+          : fechaObj.toLocaleString('es-MX', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true
+          });
+        bloqueEntrega = `<p><strong>Fecha y Hora de Entrega:</strong> <span style="color: #4ade80; font-weight: bold;">${fechaTexto}</span></p>`;
+      }
+
       ficha.innerHTML = `
         <p><strong>Alumno:</strong> ${alumno.nombre} ${alumno.apellido_paterno} ${alumno.apellido_materno || ''} — ${alumno.nivel} ${alumno.grado_grupo}</p>
         <p><strong>Estatus del Alumno:</strong> <span class="etiqueta">${asignacion.estatus_alumno}</span></p>
+        ${bloqueEntrega}
         <p><strong>Ruta:</strong> ${ruta.nombre_ruta} (${ruta.codigo_ruta}) | <strong>Horario:</strong> ${ruta.horario}</p>
         <p><strong>Estado del Recorrido:</strong> <span class="etiqueta">${ruta.estatus_recorrido}</span></p>
         <p><strong>Parada:</strong> ${asignacion.parada_abordaje}</p>
-        <p><strong>Unidad:</strong> ${vehiculo ? `${vehiculo.modelo} (${vehiculo.color}) — Placas:${vehiculo.placas}` : 'No asignada'}</p>
-        <p><strong>Conductor:</strong> ${conductor ? `${conductor.nombre}${conductor.apellido_paterno} — Tel: <a href="tel:${conductor.telefono}" style="color:#A0D2EB;">${conductor.telefono}</a>` : 'No asignado'}</p>
+        <p><strong>Unidad:</strong> ${vehiculo ? `${vehiculo.modelo} (${vehiculo.color}) — Placas: ${vehiculo.placas}` : 'No asignada'}</p>
+        <p><strong>Conductor:</strong> ${conductor ? `${conductor.nombre} ${conductor.apellido_paterno} — Tel: <a href="tel:${conductor.telefono}" style="color:#A0D2EB;">${conductor.telefono}</a>` : 'No asignado'}</p>
       `;
 
       const lat = Number(ruta.latitud_actual);
@@ -134,7 +154,6 @@ class ControladorTutor {
       const tieneCoordsValidas = Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0);
 
       if (!enRuta) {
-        // Si está DETENIDO o FINALIZADO, se oculta el ícono del camión
         this.mapaGps.inicializar(tieneCoordsValidas ? lat : 19.7129, tieneCoordsValidas ? lng : -98.9689, 14, false);
         this.mapaGps.ocultarMarcador();
         estadoGps.textContent =
@@ -143,7 +162,7 @@ class ControladorTutor {
             : 'Unidad detenida. El ícono aparecerá cuando el conductor inicie el recorrido.';
       } else if (tieneCoordsValidas) {
         this.mapaGps.inicializar(lat, lng, 16, true);
-        this.mapaGps.actualizarPosicion(lat, lng, true, `${ruta.nombre_ruta} (EN RUTA)`);
+        this.mapaGps.actualizarPosicion(lat, lng, centrarMapa || true, `${ruta.nombre_ruta} (EN RUTA)`);
         estadoGps.textContent = `GPS en vivo (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
       } else {
         this.mapaGps.inicializar(19.7129, -98.9689, 14, false);
@@ -160,17 +179,20 @@ class ControladorTutor {
       tbody.innerHTML = '<tr><td colspan="6">Sin cargos registrados.</td></tr>';
     } else {
       tbody.innerHTML = pagosAlumno
-        .map(
-          (p) => `
-          <tr>
-            <td>${p.folio_pago}</td>
-            <td>${p.periodo}</td>
-            <td>$${Number(p.monto_total).toFixed(2)}</td>
-            <td>$${Number(p.monto_pagado).toFixed(2)}</td>
-            <td><strong>$${Number(p.adeudo).toFixed(2)}</strong></td>
-            <td>${p.estatus}</td>
-          </tr>`
-        )
+        .map((p) => {
+          const total = Number(p.monto_total || 0);
+          const pagado = Number(p.monto_pagado || 0);
+          const adeudo = p.adeudo !== undefined ? Number(p.adeudo) : Math.max(0, total - pagado);
+          return `
+            <tr>
+              <td>${p.folio_pago}</td>
+              <td>${p.periodo}</td>
+              <td>$${total.toFixed(2)}</td>
+              <td>$${pagado.toFixed(2)}</td>
+              <td><strong>$${adeudo.toFixed(2)}</strong></td>
+              <td>${p.estatus}</td>
+            </tr>`;
+        })
         .join('');
     }
   }

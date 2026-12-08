@@ -356,9 +356,6 @@ class ControladorAdmin {
     });
   }
 
-  // =========================================================
-  // MENÚ CONTEXTUAL (CLIC DERECHO / PULSACIÓN LARGA)
-  // =========================================================
   configurarMenuContextual() {
     const menu = document.getElementById('menu-contextual-admin');
     const btnActualizar = document.getElementById('btn-contextual-actualizar');

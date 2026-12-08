@@ -97,9 +97,7 @@ try {
     $entrada = leerEntradaJson();
 
     switch ($accion) {
-        // =========================================================
-        // 1. AUTENTICACIÓN Y REGISTRO
-        // =========================================================
+
         case 'login': {
             $correo = strtolower(trim((string)($entrada['correo'] ?? '')));
             $password = trim((string)($entrada['password'] ?? ''));
@@ -183,9 +181,6 @@ try {
             }
         }
 
-        // =========================================================
-        // 2. CONSULTA GLOBAL Y FILTRADA POR TUTOR
-        // =========================================================
         case 'obtener_estado_completo': {
             verificarRenovacionMensual($pdo);
 
@@ -289,9 +284,6 @@ try {
             responderJson(true, 'Conectado correctamente a PostgreSQL.', $datos);
         }
 
-        // =========================================================
-        // 3. GPS REAL Y ESTADO DEL RECORRIDO / ALUMNO
-        // =========================================================
         case 'actualizar_gps_y_estado': {
             $actualizado = false;
 
@@ -364,9 +356,6 @@ try {
             responderJson(true, 'Estado actualizado correctamente.');
         }
 
-        // =========================================================
-        // 4. CRUD ADMINISTRADOR
-        // =========================================================
         case 'guardar_tutor': {
             $idTutor = !empty($entrada['id_tutor']) ? (int)$entrada['id_tutor'] : 0;
             $nombre = trim((string)($entrada['nombre'] ?? ''));
@@ -576,7 +565,6 @@ try {
             $codigoRuta = strtoupper(trim((string)($entrada['codigo_ruta'] ?? '')));
             $parada = trim((string)($entrada['parada_abordaje'] ?? ''));
 
-            // Validar capacidad de la ruta si se envió codigo_ruta
             if ($codigoRuta !== '') {$stmtCap = $pdo->prepare(
                     'SELECT v.capacidad,
                             (SELECT COUNT(*) FROM asignaciones a

@@ -5,7 +5,6 @@ final class ConexionBaseDatos
 {
     private static ?PDO $instanciaPdo = null;
 
-    // Respaldo para desarrollo local
     private const HOST_LOCAL = 'localhost';
     private const PUERTO_LOCAL = '5432';
     private const NOMBRE_BD_LOCAL = 'dev_challenge';

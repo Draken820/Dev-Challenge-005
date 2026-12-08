@@ -1,7 +1,7 @@
 class RepositorioBaseDatos {
     constructor() {
         this.URL_API = 'api.php';
-        // Estructura en memoria vacía mientras responde PostgreSQL
+
         this.datos = {
             usuarios: [],
             tutores: [],
@@ -61,7 +61,7 @@ class RepositorioBaseDatos {
             if (!resultado.exito) {
                 console.warn(`Aviso de PostgreSQL (${accion}):`, resultado.mensaje);
             }
-            // Solo recarga todas las tablas cuando no es una actualización continua de coordenadas GPS
+
             if (accion !== 'actualizar_gps_y_estado') {
                 await this.sincronizarDesdePostgres();
             }
@@ -72,7 +72,6 @@ class RepositorioBaseDatos {
         }
     }
 
-    // Se mantienen vacíos/compatibles para no romper llamadas de los controladores
     guardarDatos() { }
     restablecerFabrica() {
         this.sincronizarDesdePostgres();

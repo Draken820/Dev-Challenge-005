@@ -1,4 +1,3 @@
-/* EduTransit - prototipo. Datos en localStorage (sin backend). */
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -6,7 +5,6 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const money = n => '$' + Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2 });
 const KEY = 'edutransit_db', GPS = 'edutransit_gps';
 
-/* ---------- Datos ---------- */
 function seed() {
   const a1 = uid(), a2 = uid(), v1 = uid();
   return {
@@ -31,7 +29,6 @@ const vehiculo = id => db.vehiculos.find(v => v.id === id);
 const rutaDe = id => db.rutas.find(r => r.alumnoIds.includes(id));
 const adeudo = id => db.cargos.filter(c => c.alumnoId === id && !c.pagado).reduce((s, c) => s + Number(c.monto), 0);
 
-/* ---------- Navegación y perfiles ---------- */
 function ir(v) {
   $$('.vista').forEach(s => s.classList.toggle('visible', s.id === 'v-' + v));
   $$('nav button').forEach(b => b.classList.toggle('activo', b.dataset.vista === v));
@@ -44,7 +41,7 @@ function aplicarRol() {
   sel.innerHTML = db.alumnos.map(a => `<option value="${a.id}">Tutor de: ${esc(a.nombre)}</option>`).join('');
   if (sesion.rol === 'padre') sesion.alumnoId = sel.value || null;
   $$('nav button').forEach(b => b.hidden = !b.dataset.roles.split(' ').includes(sesion.rol));
-  $('#btn-simular').hidden = sesion.rol === 'padre'; // solo el conductor/admin controla la ruta
+  $('#btn-simular').hidden = sesion.rol === 'padre';
   render();
   ir($$('nav button').find(b => !b.hidden).dataset.vista);
 }
@@ -52,7 +49,6 @@ $('#rol').onchange = aplicarRol;
 $('#hijo').onchange = e => { sesion.alumnoId = e.target.value; render(); };
 $$('nav button').forEach(b => b.onclick = () => ir(b.dataset.vista));
 
-/* ---------- Render ---------- */
 const tabla = (cols, filas) => filas.length
   ? `<table><tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr>${filas.join('')}</table>` : '<p>Sin registros.</p>';
 const acciones = (col, id) => `<button class="chico" data-act="edit" data-col="${col}" data-id="${id}">Editar</button>
@@ -81,7 +77,6 @@ function render() {
     db.alumnos.map(a => `<tr><td>${esc(a.nombre)}</td><td class="${adeudo(a.id) ? 'deuda' : 'ok'}">${money(adeudo(a.id))}</td></tr>`));
   $('#lista-cargos').innerHTML = tablaCargos(db.cargos, true);
 
-  // Vista restringida del padre: solo su hijo
   const h = alumno(sesion.alumnoId);
   if (h) {
     const r = rutaDe(h.id), v = r && vehiculo(r.vehiculoId);
@@ -102,7 +97,6 @@ function tablaCargos(lista, admin) {
     }));
 }
 
-/* ---------- Formularios (alta y edición) ---------- */
 function manejarForm(col, extra) {
   const f = $('#f-' + col);
   f.onsubmit = e => {
@@ -150,7 +144,6 @@ document.addEventListener('click', e => {
   save(); render();
 });
 
-/* ---------- GPS (SIMULADO) ---------- */
 const TRAYECTO = [[19.49, -99.14], [19.475, -99.138], [19.46, -99.133], [19.448, -99.135], [19.435, -99.14], [19.427, -99.15]];
 let map, marker, timer = null, avance = 0;
 function initMap() {
@@ -173,7 +166,7 @@ function publicar(activo) {
   const i = Math.min(Math.floor(avance), TRAYECTO.length - 2), t = avance - i;
   const [a, b] = [TRAYECTO[i], TRAYECTO[i + 1]];
   const g = { lat: a[0] + (b[0] - a[0]) * t, lng: a[1] + (b[1] - a[1]) * t, activo };
-  localStorage.setItem(GPS, JSON.stringify(g)); // otra pestaña (vista Padre) lo recibe vía evento storage
+  localStorage.setItem(GPS, JSON.stringify(g));
   initMap(); pintar(g);
 }
 function detener() { clearInterval(timer); timer = null; publicar(false); }
